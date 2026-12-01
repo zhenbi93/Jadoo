@@ -1,0 +1,205 @@
+// Jadoo data model.
+// API contract: docs/api.md
+//
+// Conventions
+// - All ids are UUID strings.
+// - Calendar dates use @db.Date and travel as "YYYY-MM-DD" in the API.
+// - Money is stored as integer minor units (cents) in the trip currency.
+// - Columns are snake_case and tables are plural snake_case in PostgreSQL.
+// - Derived values are not stored: trip status, day number, expense totals, and route freshness.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Event category shown in Explore, Itinerary, Journal, and Expenses.
+enum EventCategory {
+  SIGHTSEEING
+  FOOD_DRINK
+  ACTIVITIES
+  OTHER
+}
+
+/// PLANNED events are created in Explore. UNPLANNED events are created from Journal "Add visit".
+enum EventOrigin {
+  PLANNED
+  UNPLANNED
+}
+
+/// An event with no Visit row is still "planned".
+enum VisitStatus {
+  VISITED
+  SKIPPED
+}
+
+/// Maps to Google Routes travelMode DRIVE, WALK, and BICYCLE.
+enum TravelMode {
+  DRIVING
+  WALKING
+  CYCLING
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  /// Stored lowercased and trimmed.
+  email        String    @unique
+  name         String
+  passwordHash String    @map("password_hash")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  sessions     Session[]
+  trips        Trip[]
+
+  @@map("users")
+}
+
+/// Login session. The cookie holds a random token; only its SHA-256 hash is stored.
+model Session {
+  id        String   @id @default(uuid()) @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Trip {
+  id          String     @id @default(uuid()) @db.Uuid
+  userId      String     @map("user_id") @db.Uuid
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  city        String
+  /// First-level administrative division. Null when the destination has none.
+  region      String?
+  /// ISO 3166-1 alpha-2, for example "IT".
+  countryCode String     @map("country_code") @db.Char(2)
+  countryName String     @map("country_name")
+  /// Optional map center for the destination.
+  lat         Float?
+  lng         Float?
+  startDate   DateTime   @map("start_date") @db.Date
+  /// Inclusive. Must be later than startDate.
+  endDate     DateTime   @map("end_date") @db.Date
+  /// ISO 4217 code for every amount in this trip.
+  currency    String     @default("EUR") @db.Char(3)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  events      Event[]
+  dayRoutes   DayRoute[]
+
+  @@index([userId, startDate])
+  @@map("trips")
+}
+
+/// The planning side of a place in a trip. The actual visit is stored separately in Visit.
+model Event {
+  id                 String        @id @default(uuid()) @db.Uuid
+  tripId             String        @map("trip_id") @db.Uuid
+  trip               Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  origin             EventOrigin   @default(PLANNED)
+  name               String
+  category           EventCategory
+  /// Place name from Google Places, or null for a pin the user dropped.
+  placeName          String?       @map("place_name")
+  address            String
+  lat                Float
+  lng                Float
+  googlePlaceId      String?       @map("google_place_id")
+  planningNote       String?       @map("planning_note") @db.Text
+  /// One total estimate for the event. Null means unknown.
+  estimatedCostCents Int?          @map("estimated_cost_cents")
+  /// Null means the event is unscheduled ("Places to arrange").
+  plannedDate        DateTime?     @map("planned_date") @db.Date
+  /// Position within the planned day, or within the unscheduled list.
+  sortOrder          Int           @map("sort_order")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+  visit              Visit?
+  photos             Photo[]
+
+  @@index([tripId, plannedDate, sortOrder])
+  @@map("events")
+}
+
+/// What actually happened at an event. At most one per event.
+model Visit {
+  id              String        @id @default(uuid()) @db.Uuid
+  eventId         String        @unique @map("event_id") @db.Uuid
+  event           Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  status          VisitStatus
+  visitDate       DateTime      @map("visit_date") @db.Date
+  /// Local time "HH:mm". Optional.
+  visitTime       String?       @map("visit_time") @db.VarChar(5)
+  /// Null means not recorded. SKIPPED visits always store 0.
+  actualCostCents Int?          @map("actual_cost_cents")
+  reflection      String?       @db.Text
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  expenseItems    ExpenseItem[]
+
+  @@index([visitDate])
+  @@map("visits")
+}
+
+/// Optional breakdown of a visit's actual cost, for example "Admission · 1 × €18.00".
+model ExpenseItem {
+  id              String   @id @default(uuid()) @db.Uuid
+  visitId         String   @map("visit_id") @db.Uuid
+  visit           Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  label           String
+  quantity        Int      @default(1)
+  unitAmountCents Int      @map("unit_amount_cents")
+  sortOrder       Int      @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([visitId, sortOrder])
+  @@map("expense_items")
+}
+
+/// Photo bytes are stored in PostgreSQL. List queries must not select `data`.
+model Photo {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventId   String   @map("event_id") @db.Uuid
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  mimeType  String   @map("mime_type")
+  byteSize  Int      @map("byte_size")
+  data      Bytes
+  caption   String?
+  sortOrder Int      @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([eventId, sortOrder])
+  @@map("photos")
+}
+
+/// Cached route for one day and one travel mode.
+/// The route is "up_to_date" while the day's current stop order equals stopEventIds.
+model DayRoute {
+  id              String     @id @default(uuid()) @db.Uuid
+  tripId          String     @map("trip_id") @db.Uuid
+  trip            Trip       @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  date            DateTime   @db.Date
+  travelMode      TravelMode @map("travel_mode")
+  /// Event ids in the order used when the route was computed.
+  stopEventIds    String[]   @map("stop_event_ids") @db.Uuid
+  distanceMeters  Int        @map("distance_meters")
+  /// Travel time only; time spent at stops is excluded.
+  durationSeconds Int        @map("duration_seconds")
+  encodedPolyline String     @map("encoded_polyline") @db.Text
+  computedAt      DateTime   @map("computed_at")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  @@unique([tripId, date, travelMode])
+  @@map("day_routes")
+}
