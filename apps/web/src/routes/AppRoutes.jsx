@@ -14,6 +14,7 @@ import RegisterPage from '../pages/RegisterPage.jsx';
 import StatusPage from '../pages/StatusPage.jsx';
 import TripsPage from '../pages/TripsPage.jsx';
 import { paths } from './paths.js';
+import RequireAuth from './RequireAuth.jsx';
 
 // Route tree. See docs/routes.md for the URL table and navigation map.
 export default function AppRoutes() {
@@ -24,25 +25,27 @@ export default function AppRoutes() {
       <Route path="register" element={<RegisterPage />} />
       <Route path="status" element={<StatusPage />} />
 
-      {/* Pages with the site navigation bar. A login check will wrap this group later. */}
-      <Route element={<MainLayout />}>
-        <Route path="trips">
-          <Route index element={<TripsPage />} />
-          <Route path="new" element={<CreateTripPage />} />
+      {/* Pages for logged-in users, with the site navigation bar. */}
+      <Route element={<RequireAuth />}>
+        <Route element={<MainLayout />}>
+          <Route path="trips">
+            <Route index element={<TripsPage />} />
+            <Route path="new" element={<CreateTripPage />} />
 
-          <Route path=":tripId" element={<TripLayout />}>
-            <Route index element={<Navigate to="explore" replace />} />
-            <Route path="explore" element={<ExplorePage />} />
-            <Route path="itinerary" element={<ItineraryPage />} />
-            <Route path="itinerary/:date" element={<ItineraryPage />} />
-            <Route path="journal" element={<JournalPage />} />
-            <Route path="journal/:date" element={<JournalPage />} />
-            <Route path="memories" element={<MemoriesPage />} />
-            <Route path="expenses" element={<ExpensesPage />} />
+            <Route path=":tripId" element={<TripLayout />}>
+              <Route index element={<Navigate to="explore" replace />} />
+              <Route path="explore" element={<ExplorePage />} />
+              <Route path="itinerary" element={<ItineraryPage />} />
+              <Route path="itinerary/:date" element={<ItineraryPage />} />
+              <Route path="journal" element={<JournalPage />} />
+              <Route path="journal/:date" element={<JournalPage />} />
+              <Route path="memories" element={<MemoriesPage />} />
+              <Route path="expenses" element={<ExpensesPage />} />
+            </Route>
+
+            {/* Event and gallery page: inside the trip, but without the tab bar. */}
+            <Route path=":tripId/events/:eventId" element={<EventDetailPage />} />
           </Route>
-
-          {/* Event and gallery page: inside the trip, but without the tab bar. */}
-          <Route path=":tripId/events/:eventId" element={<EventDetailPage />} />
         </Route>
       </Route>
 

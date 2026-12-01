@@ -1,5 +1,6 @@
 // URL builders for every page. Use these instead of writing URL strings in components.
 // The URL structure is documented in docs/routes.md.
+import { withQuery } from '../lib/url.js';
 
 export const tripTabs = [
   { id: 'explore', label: 'Explore' },
@@ -11,21 +12,22 @@ export const tripTabs = [
 
 const segment = (value) => encodeURIComponent(value);
 
-// Adds query parameters, skipping empty values so default views keep clean URLs.
-function withQuery(path, query = {}) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== '') params.set(key, value);
-  }
-  const search = params.toString();
-  return search ? `${path}?${search}` : path;
-}
-
 const tripPath = (tripId) => `/trips/${segment(tripId)}`;
+
+/**
+ * Returns `value` if it is a path inside this app, otherwise null.
+ * Use it before redirecting to a `next` parameter, so a link cannot send users to another site.
+ */
+export function safeNextPath(value) {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/\\')
+    ? value
+    : null;
+}
 
 export const paths = {
   home: () => '/',
-  login: () => '/login',
+  /** @param {{ next?: string }} [options] Where to go after logging in. */
+  login: ({ next } = {}) => withQuery('/login', { next: safeNextPath(next) }),
   register: () => '/register',
   status: () => '/status',
 
