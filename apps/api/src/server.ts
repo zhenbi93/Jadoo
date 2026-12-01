@@ -10,5 +10,5 @@ app.get('/api/health', (_request, response) => {
 });
 
 app.listen(env.PORT, '127.0.0.1', () => {
-  console.log(`Travel Notebook API listening at http://127.0.0.1:${env.PORT}`);
+  console.log(`Jadoo API listening at http://127.0.0.1:${env.PORT}`);
 });
