@@ -5,16 +5,29 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "start": "node dist/server.js"
+    "start": "node dist/server.js",
+    "postinstall": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "prisma db seed",
+    "test": "node --import tsx --test --test-concurrency=1 \"test/**/*.test.ts\""
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@prisma/client": "6.19.3",
+    "cookie-parser": "1.4.7",
     "dotenv": "^17.2.0",
     "express": "^5.1.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {
+    "@types/cookie-parser": "1.4.10",
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
+    "@types/supertest": "7.2.1",
+    "prisma": "6.19.3",
+    "supertest": "7.3.2",
     "tsx": "^4.20.0",
     "typescript": "~5.9.3"
   }

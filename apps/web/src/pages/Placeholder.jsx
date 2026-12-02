@@ -1,9 +1,10 @@
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 
-// Sample ids for links on placeholder pages, until pages load real data from the API.
+// Sample ids for links on placeholder pages. They match the demo data from `npm run db:seed`
+// ("A Roman holiday" and its Colosseum event), so the links open real records.
 export const demo = {
-  tripId: 'demo-trip',
-  eventId: 'demo-event',
+  tripId: '0f9a2c44-1b3d-4e5f-8a6b-7c8d9e0f1a2b',
+  eventId: 'e1c0a3f2-6b4d-4c8e-9a1f-3d5e7f9b1c20',
   date: '2027-06-13',
 };
 

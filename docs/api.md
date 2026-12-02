@@ -60,7 +60,8 @@ Every error response has this shape:
 | 409 | `EMAIL_TAKEN` | Registration email is already in use. |
 | 409 | `UNPLANNED_EVENT` | The action is only valid for planned events. |
 | 413 | `FILE_TOO_LARGE` | An uploaded photo is larger than 10 MB. |
-| 415 | `UNSUPPORTED_MEDIA_TYPE` | An uploaded file is not JPEG, PNG, WebP, or HEIC. |
+| 413 | `PAYLOAD_TOO_LARGE` | A JSON body is larger than 100 KB. |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | An uploaded file is not JPEG, PNG, or WebP, or the body encoding is not supported. |
 | 422 | `INSUFFICIENT_STOPS` | A route needs at least 2 stops. |
 | 422 | `TOO_MANY_STOPS` | A route can have at most 27 stops (Google limit: origin, destination, and 25 intermediates). |
 | 422 | `NO_ROUTE` | Google found no route for this travel mode. |
@@ -562,7 +563,7 @@ Photo files are stored in PostgreSQL. Only the owner can read them.
 Limits:
 - Up to 10 files per request.
 - Up to 10 MB per file.
-- Types: `image/jpeg`, `image/png`, `image/webp`, `image/heic`.
+- Types: `image/jpeg`, `image/png`, `image/webp`. HEIC is rejected because most browsers cannot display it. The upload input should set `accept="image/jpeg,image/png,image/webp"`, so iOS Safari converts HEIC photos to JPEG before uploading.
 
 New photos are added after the event's existing photos, in upload order.
 
