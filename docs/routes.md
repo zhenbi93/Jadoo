@@ -8,9 +8,10 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 |---|---|
 | [`apps/web/src/routes/AppRoutes.jsx`](../apps/web/src/routes/AppRoutes.jsx) | The route tree. |
 | [`apps/web/src/routes/paths.js`](../apps/web/src/routes/paths.js) | URL builders. Every `Link`, `NavLink`, and `navigate()` call uses `paths.*` instead of a hand-written URL. |
-| [`apps/web/src/layouts/MainLayout.jsx`](../apps/web/src/layouts/MainLayout.jsx) | Site navigation bar (Jadoo., My trips, Log out). |
-| [`apps/web/src/layouts/TripLayout.jsx`](../apps/web/src/layouts/TripLayout.jsx) | Trip header and the five trip tabs. |
-| `apps/web/src/pages/*.jsx` | One file per page. Each page currently renders `Placeholder`, which shows the URL values and the page's main links. Replace it with the real page. |
+| [`apps/web/src/routes/RequireAuth.jsx`](../apps/web/src/routes/RequireAuth.jsx) | Login check around every page that needs a logged-in user. |
+| [`apps/web/src/layouts/MainLayout.jsx`](../apps/web/src/layouts/MainLayout.jsx) | Site navigation bar (Jadoo., My trips or ← My trips, the user's name, Log out). |
+| [`apps/web/src/layouts/TripLayout.jsx`](../apps/web/src/layouts/TripLayout.jsx) | Trip header and the five trip tabs. It loads the trip and passes it to the tab pages through `useOutletContext()`. |
+| `apps/web/src/pages/*.jsx` | One file per page. Memories, Event & gallery, and Expenses are implemented, and Login has a working form. The other pages still render `Placeholder`, which shows the URL values and the page's main links; replace it with the real page. |
 
 ## URL table
 
@@ -78,17 +79,18 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 | 08 Expenses | Date picker | `paths.expenses(tripId, { date })` |
 | 08 Expenses | Missing cost: Add cost in journal → | `paths.journal(tripId, date, { event })` |
 
-Until pages load real data, the placeholder links use sample values from `demo` in `pages/Placeholder.jsx`.
+The placeholder pages link to sample records from `demo` in `pages/Placeholder.jsx`. Those ids belong to the demo data from `npm run db:seed`, so the links open real records.
 
-## Adding authentication later
+## Authentication
 
-Authentication is not part of the routing yet. The plan:
-
-1. Add an auth store that calls `GET /api/auth/me` when the app loads.
-2. Add a `RequireAuth` layout route around the `MainLayout` group in `AppRoutes.jsx`. While the auth check is running it shows a loading state. When the user is not logged in it redirects to `paths.login()` with `?next=<current path and query>`.
-3. After login or registration, go to `next` if it is an internal path (it starts with `/` but not `//`), otherwise to `paths.trips()`.
-4. On `/login` and `/register`, redirect a logged-in user to `paths.trips()`.
-5. Log out calls `POST /api/auth/logout`, clears the auth store, and goes to `paths.login()`.
+- **Auth store.** [`stores/auth.js`](../apps/web/src/stores/auth.js) holds the logged-in user and calls `GET /api/auth/me` on first use.
+- **Protected pages.** `RequireAuth` wraps the `MainLayout` group in `AppRoutes.jsx`:
+  - While the check runs, it shows a loading message.
+  - A user who is not logged in goes to `paths.login({ next })`, where `next` is the current path and query.
+  - If any page request returns 401 later (for example, the session expired), the store marks the user as logged out and `RequireAuth` redirects the same way.
+- **Login.** `LoginPage` goes to `next` after a successful login, but only when `safeNextPath()` accepts it as an internal path (it starts with `/` but not `//`). Otherwise it goes to `paths.trips()`. A user who is already logged in is redirected right away.
+- **Log out.** The button in the navigation bar calls `POST /api/auth/logout`, clears the store, and goes to `paths.login()`.
+- **Not done yet.** The register page is still a placeholder; after registration it should also go to `next`.
 
 ## Merging the MainPage branch
 
