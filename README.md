@@ -144,3 +144,9 @@ docs/
 - [`docs/api.md`](docs/api.md): REST API contract (endpoints, objects, error codes).
 - [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma): PostgreSQL data model.
 - [`docs/routes.md`](docs/routes.md): page URLs, navigation map, authentication, and how to merge the `MainPage` branch.
+
+## Destination data
+
+The trip form uses a local snapshot of [GeoNames](https://www.geonames.org/export) data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The data is filtered to the `cities500` list and grouped by country and first-level administrative division. Places without a matching division appear under “No province / region listed.”
+
+To rebuild the country and city lists, download `countryInfo.txt`, `admin1CodesASCII.txt`, and `cities500.zip` from the [GeoNames export directory](https://download.geonames.org/export/dump/) into one folder and run `python3 scripts/prepare-trip-locations.py /path/to/downloads`.
