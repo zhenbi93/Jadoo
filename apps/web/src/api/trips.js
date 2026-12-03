@@ -3,6 +3,10 @@ import { request } from './client.js';
 
 const trip = (tripId) => `/trips/${encodeURIComponent(tripId)}`;
 
+export const getTrips = ({ filter, today }, signal) => request(withQuery('/trips', { filter, today }), { signal });
+
+export const createTrip = (body, signal) => request('/trips', { method: 'POST', body, signal });
+
 /**
  * @param {{ today?: string }} [options] The viewer's local date, so status and dayNumber are correct.
  * @returns {Promise<{ trip: object }>}
