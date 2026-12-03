@@ -25,7 +25,7 @@ export const toUser = (user: User) => ({
   createdAt: user.createdAt.toISOString(),
 });
 
-export function toTrip(trip: Trip, { today, coverPhotoId }: { today: string; coverPhotoId: string | null }) {
+export function toTripSummary(trip: Trip, { today, coverPhotoId }: { today: string; coverPhotoId?: string }) {
   const startDate = toDateString(trip.startDate);
   const endDate = toDateString(trip.endDate);
   const status = tripStatus(startDate, endDate, today);
@@ -43,7 +43,13 @@ export function toTrip(trip: Trip, { today, coverPhotoId }: { today: string; cov
     totalDays: daysBetween(startDate, endDate) + 1,
     status,
     dayNumber: status === 'in_progress' ? daysBetween(startDate, today) + 1 : null,
-    coverPhotoUrl: coverPhotoId && photoFileUrl(coverPhotoId),
+    coverPhotoUrl: coverPhotoId ? photoFileUrl(coverPhotoId) : null,
+  };
+}
+
+export function toTrip(trip: Trip, options: Parameters<typeof toTripSummary>[1]) {
+  return {
+    ...toTripSummary(trip, options),
     lat: trip.lat,
     lng: trip.lng,
     currency: trip.currency,

@@ -109,6 +109,64 @@ describe('ownership', () => {
 });
 
 describe('trip, memories, expenses, events, and photos', () => {
+  test('lists the signed-in user’s trips with filters, counts, and the current trip', async () => {
+    await request(app).get('/api/trips').expect(401);
+    const agent = await loggedIn();
+    const { body: all } = await agent.get('/api/trips?today=2027-06-13').expect(200);
+    assert.deepEqual(all.trips.map((trip: { id: string }) => trip.id), [DEMO_IDS.rome, DEMO_IDS.london, DEMO_IDS.helsinki]);
+    assert.deepEqual(all.counts, { all: 3, upcoming: 1, past: 1 });
+    assert.equal(all.current.dayNumber, 2);
+    assert.equal(all.current.coverPhotoUrl, `/api/photos/${DEMO_IDS.colosseumPhoto}/file`);
+
+    const { body: upcoming } = await agent.get('/api/trips?filter=upcoming&today=2027-06-13').expect(200);
+    assert.deepEqual(upcoming.trips.map((trip: { id: string }) => trip.id), [DEMO_IDS.london]);
+    assert.deepEqual(upcoming.counts, all.counts);
+    assert.equal(upcoming.current.id, DEMO_IDS.rome);
+
+    const { body: past } = await agent.get('/api/trips?filter=past&today=2027-06-13').expect(200);
+    assert.deepEqual(past.trips.map((trip: { id: string }) => trip.id), [DEMO_IDS.helsinki]);
+  });
+
+  test('validates and saves a trip to the signed-in account for future sessions', async () => {
+    const credentials = { email: 'trip.creator@example.com', password: 'password-123' };
+    const draft = {
+      name: ' A new adventure ', city: 'Rome', region: 'Lazio', countryCode: 'IT', countryName: 'Italy',
+      startDate: '2027-09-01', endDate: '2027-09-05',
+    };
+    await request(app).post('/api/trips').send(draft).expect(401);
+    const creator = request.agent(app);
+    const { body: registration } = await creator.post('/api/auth/register').send({
+      name: 'Trip Creator', ...credentials,
+    }).expect(201);
+
+    try {
+      const invalid = await creator.post('/api/trips').send({ ...draft, endDate: draft.startDate }).expect(400);
+      assert.ok(invalid.body.error.details.endDate);
+      const { body: empty } = await creator.get('/api/trips').expect(200);
+      assert.deepEqual(empty.trips, []);
+
+      const { body: created } = await creator.post('/api/trips').send({ ...draft, userId: DEMO_IDS.user }).expect(201);
+      const { trip } = created;
+      assert.equal(trip.name, draft.name.trim());
+      assert.equal(trip.region, draft.region);
+      assert.equal(trip.startDate, draft.startDate);
+      assert.equal(trip.endDate, draft.endDate);
+      assert.equal(trip.totalDays, 5);
+      assert.equal(trip.coverPhotoUrl, null);
+      const session = await loggedIn(credentials.email, credentials.password);
+      const { body: list } = await session.get('/api/trips?today=2027-08-01').expect(200);
+      assert.deepEqual(list.trips.map((record: { id: string }) => record.id), [trip.id]);
+      await session.get(`/api/trips/${trip.id}`).expect(200);
+
+      const demo = await loggedIn();
+      await demo.get(`/api/trips/${trip.id}`).expect(404);
+      const { body: otherList } = await demo.get('/api/trips').expect(200);
+      assert.equal(otherList.counts.all, 3);
+    } finally {
+      await prisma.user.delete({ where: { id: registration.user.id } });
+    }
+  });
+
   test('GET /trips/:tripId derives status and the cover photo', async () => {
     const agent = await loggedIn();
     const { body } = await agent.get(`/api/trips/${DEMO_IDS.rome}?today=2027-06-13`).expect(200);

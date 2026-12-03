@@ -35,65 +35,6 @@
   outline-offset: 4px;
 }
 
-.trip-header {
-  color: white;
-  background: var(--navy);
-}
-
-.trip-header-inner {
-  display: grid;
-  grid-template-columns: 150px 150px 1fr auto;
-  gap: 36px;
-  align-items: center;
-  min-height: 90px;
-}
-
-.trip-brand {
-  color: var(--orange);
-  font-size: 29px;
-  font-weight: 500;
-  letter-spacing: -.035em;
-}
-
-.trip-nav {
-  align-self: stretch;
-  display: flex;
-  align-items: flex-end;
-}
-
-.trip-nav button {
-  padding: 12px 6px;
-  border-bottom: 3px solid var(--orange);
-}
-
-.trip-tagline {
-  color: #dde5f1;
-  font-size: 13px;
-}
-
-.trip-account {
-  display: flex;
-  align-items: center;
-  gap: clamp(20px, 5vw, 80px);
-}
-
-.trip-logout {
-  min-width: 114px;
-  padding: 11px 18px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  color: var(--navy);
-  background: white;
-}
-
-.trip-logout:hover {
-  background: #edf3fa;
-}
-
-.trip-logout:focus-visible {
-  outline-color: white;
-}
-
 .trip-main {
   padding-block: 45px 64px;
 }
@@ -225,21 +166,28 @@
   border-bottom: 1px solid var(--border);
 }
 
-.trip-filters button {
+.trip-filters a {
+  display: flex;
   min-width: 110px;
-  padding: 10px 0 15px;
-  border-bottom: 3px solid transparent;
   color: var(--muted);
   text-align: left;
 }
 
-.trip-filters button[aria-pressed='true'] {
-  border-color: var(--orange);
+.trip-filter-label {
+  padding: 10px 0 15px;
+  border-bottom: 3px solid transparent;
+}
+
+.trip-filters a[aria-current='page'] {
   color: var(--navy);
   font-weight: 600;
 }
 
-.trip-filters span {
+.trip-filters a[aria-current='page'] .trip-filter-label {
+  border-bottom-color: var(--orange);
+}
+
+.trip-filter-label > span {
   margin-left: 4px;
 }
 
@@ -264,6 +212,11 @@
   width: 100%;
   height: clamp(145px, 12vw, 185px);
   object-fit: cover;
+}
+
+.trip-card .trip-default-cover {
+  object-fit: contain;
+  background: #000;
 }
 
 .trip-card-body {
@@ -315,7 +268,7 @@
   text-align: center;
 }
 
-.trip-badge--in-progress {
+.trip-badge--in_progress {
   color: #204a82;
   background: #e8eff9;
 }
@@ -331,43 +284,12 @@
 }
 
 @media (max-width: 1000px) {
-  .trip-header-inner {
-    grid-template-columns: auto auto 1fr;
-    gap: 24px;
-  }
-
-  .trip-tagline {
-    display: none;
-  }
-
-  .trip-account {
-    justify-self: end;
-  }
-
   .trip-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 620px) {
-  .trip-header-inner {
-    min-height: 64px;
-    gap: 16px;
-  }
-
-  .trip-brand {
-    font-size: 24px;
-  }
-
-  .trip-account span {
-    display: none;
-  }
-
-  .trip-logout {
-    min-width: 0;
-    padding: 8px 12px;
-  }
-
   .trip-main {
     padding-block: 30px 40px;
   }
@@ -388,7 +310,7 @@
     min-width: 0;
   }
 
-  .trip-filters button {
+  .trip-filters a {
     min-width: 0;
     flex: 1;
   }
