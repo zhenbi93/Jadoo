@@ -1,1 +1,25 @@
 @import "tailwindcss";
+
+/* Design tokens from the Figma prototype (CS409_Prototype). */
+@theme {
+  --font-sans: "Poppins", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Volkhov", ui-serif, Georgia, serif;
+
+  --color-ink: #13294b;      /* navigation bar, headings, primary text */
+  --color-brand: #ff5f05;    /* primary buttons, selected tab, selected pin */
+  --color-rust: #b23d00;     /* eyebrows, links, active tab text */
+  --color-muted: #5d6879;    /* secondary text */
+  --color-line: #dce2ea;     /* borders and dividers */
+  --color-canvas: #f5f7fa;   /* page background */
+  --color-ocean: #254e80;    /* recorded spending, secondary pins */
+  --color-peach: #fff0e7;    /* highlight cards */
+  --color-forest: #257052;   /* visited, under estimate */
+  --color-mint: #e7f4ec;     /* under-estimate background */
+  --color-mist: #edf1f5;     /* map background */
+}
+
+body {
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}

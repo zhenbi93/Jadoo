@@ -1,7 +1,7 @@
-import { StrictMode, useEffect } from 'react';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
-import { create } from 'zustand';
+import { BrowserRouter } from 'react-router-dom';
+import AppRoutes from './routes/AppRoutes.jsx';
 import './index.css';
 import CreateTripPage from './CreateTripPage.jsx';
 import DailyItineraryPage from './DailyItineraryPage.jsx';
