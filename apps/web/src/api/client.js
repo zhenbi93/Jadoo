@@ -29,13 +29,14 @@ export function onUnauthorized(handler) {
  */
 export async function request(path, { method = 'GET', body, signal } = {}) {
   let response;
+  const multipart = body instanceof FormData;
   try {
     response = await fetch(`/api${path}`, {
       method,
       signal,
       credentials: 'same-origin',
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: body === undefined || multipart ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined || multipart ? body : JSON.stringify(body),
     });
   } catch (error) {
     if (error.name === 'AbortError') throw error;

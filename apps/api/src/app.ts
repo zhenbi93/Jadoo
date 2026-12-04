@@ -3,6 +3,7 @@ import express, { Router } from 'express';
 import { errorHandler, unknownEndpoint } from './lib/errors.js';
 import { authRouter } from './routes/auth.js';
 import { eventsRouter } from './routes/events.js';
+import { journalRouter } from './routes/journal.js';
 import { photosRouter } from './routes/photos.js';
 import { tripsRouter } from './routes/trips.js';
 
@@ -17,7 +18,7 @@ export function createApp() {
   api.get('/health', (_request, response) => {
     response.json({ status: 'ok' });
   });
-  api.use(authRouter, tripsRouter, eventsRouter, photosRouter);
+  api.use(authRouter, tripsRouter, eventsRouter, journalRouter, photosRouter);
   api.use(unknownEndpoint);
 
   app.use('/api', api);
