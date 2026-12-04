@@ -1,85 +1,94 @@
-import { useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { paths, safeNextPath } from '../routes/paths.js';
+import { useState } from 'react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import AuthField, { FormAlert, SubmitButton, fieldErrorsFrom } from '../components/auth/AuthField.jsx';
+import AuthLayout, { useGuestPage } from '../components/auth/AuthLayout.jsx';
+import { paths } from '../routes/paths.js';
 import { useAuth } from '../stores/auth.js';
 
-// Working login form so the app can be used. The Figma design (screen 01) is still to be implemented.
+function validate({ email, password }) {
+  const errors = {};
+  if (!email.trim()) errors.email = 'Enter your email address.';
+  if (!password) errors.password = 'Enter your password.';
+  return errors;
+}
+
+// Figma 01 · Welcome back. URL: ?next=<path> to return to after logging in.
 export default function LoginPage() {
-  const status = useAuth((state) => state.status);
-  const load = useAuth((state) => state.load);
   const login = useAuth((state) => state.login);
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const next = safeNextPath(searchParams.get('next')) ?? paths.trips();
+  const { status, next, rawNext } = useGuestPage();
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState(null);
+  const [values, setValues] = useState({ email: '', password: '' });
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [formError, setFormError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (status === 'unknown') void load();
-  }, [status, load]);
 
   if (status === 'authenticated' && !submitting) return <Navigate to={next} replace />;
 
+  const update = (field) => (event) => {
+    setValues((current) => ({ ...current, [field]: event.target.value }));
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  };
+
   async function submit(event) {
     event.preventDefault();
-    setError(null);
+    setFormError(null);
+    const errors = validate(values);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+
     setSubmitting(true);
     try {
-      await login(email, password);
+      await login(values.email.trim(), values.password);
       navigate(next, { replace: true });
-    } catch (loginError) {
-      setError(loginError.message);
+    } catch (error) {
+      const serverFieldErrors = fieldErrorsFrom(error);
+      if (Object.keys(serverFieldErrors).length > 0) setFieldErrors(serverFieldErrors);
+      else setFormError(error.message);
       setSubmitting(false);
     }
   }
 
   return (
-    <main className="mx-auto max-w-md px-6 py-20">
-      <p className="text-2xl text-brand">Jadoo.</p>
-      <h1 className="mt-6 font-serif text-3xl font-bold">Welcome back.</h1>
-      <p className="mt-2 text-sm text-muted">Your next adventure is right where you left it.</p>
-
-      <form className="mt-8 space-y-5" onSubmit={submit} noValidate>
-        <label className="block text-[13px]">
-          Email address
-          <input
-            type="email"
-            name="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            className="mt-2 block w-full rounded-[9px] border border-line bg-white px-4 py-3 text-sm"
-          />
-        </label>
-        <label className="block text-[13px]">
-          Password
-          <input
-            type="password"
-            name="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="mt-2 block w-full rounded-[9px] border border-line bg-white px-4 py-3 text-sm"
-          />
-        </label>
-        {error && <p className="text-[13px] text-rust" role="alert">{error}</p>}
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full cursor-pointer rounded-[9px] bg-brand py-3 text-[13px] text-ink disabled:cursor-wait disabled:opacity-70"
-        >
-          {submitting ? 'Logging in…' : 'Log in'}
-        </button>
+    <AuthLayout
+      eyebrow="Log in"
+      title="Welcome back."
+      subtitle="Your next adventure is right where you left it."
+      footer={(
+        <>
+          No account yet?{' '}
+          <Link to={paths.register({ next: rawNext })} className="text-rust underline">Create one</Link>
+        </>
+      )}
+    >
+      <form className="space-y-5" onSubmit={submit} noValidate>
+        <FormAlert>{formError}</FormAlert>
+        <AuthField
+          label="Email address"
+          type="email"
+          name="email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          required
+          autoFocus
+          value={values.email}
+          onChange={update('email')}
+          error={fieldErrors.email}
+        />
+        <AuthField
+          label="Password"
+          type="password"
+          name="password"
+          autoComplete="current-password"
+          required
+          value={values.password}
+          onChange={update('password')}
+          error={fieldErrors.password}
+        />
+        <div className="pt-1">
+          <SubmitButton busy={submitting} busyLabel="Logging in…">Log in</SubmitButton>
+        </div>
       </form>
-
-      <p className="mt-6 text-[13px]">
-        No account yet? <Link to={paths.register()} className="text-rust underline">Create one</Link>
-      </p>
-    </main>
+    </AuthLayout>
   );
 }
