@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams, useOutletContext } from 'react-router-dom';
 import { paths } from '../routes/paths.js';
 import { getEvent } from '../api/events.js';
@@ -11,6 +11,7 @@ const actionBase = 'inline-flex min-h-10 shrink-0 items-center justify-center ga
 const button = `${actionBase} border-[#dbc9b6] bg-[#fffcf7] text-[#704d39] hover:border-[#c5a48a] hover:bg-[#f6e9db] active:bg-[#f0dfcd]`;
 const primary = `${actionBase} border-transparent bg-[#a94b2d] text-white shadow-[0_2px_5px_#8e48252b] hover:bg-[#893a22] active:bg-[#73311e]`;
 const toolbarButton = `${actionBase} border-transparent bg-transparent text-[#704d39] hover:bg-[#f3e5d5] active:bg-[#ecdbc8]`;
+const headerAction = 'h-11 w-[156px] px-3 py-2';
 const toolbarActive = 'border-[#cba78d] bg-[#f0e0d0] text-[#763b24]';
 const card = 'rounded-xl border border-[#d9d3ce] bg-white/60 p-4';
 const dateObject = date => new Date(`${date}T00:00:00Z`);
@@ -47,12 +48,13 @@ function Icon({ name, className = 'h-5 w-5' }) {
     plus: <path d="M12 5v14M5 12h14"/>,
     trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></>,
     more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
+    grip: <>{[6,12,18].flatMap(y=>[9,15].map(x=><circle key={`${x}-${y}`} cx={x} cy={y} r="1.15" fill="currentColor" stroke="none"/>))}</>,
     left: <path d="m15 5-7 7 7 7"/>, right: <path d="m9 5 7 7-7 7"/>, check: <path d="m4 12 5 5L20 6"/>,
   };
   return <svg aria-hidden="true" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{shapes[name]}</svg>;
 }
 // Presentation preferences are deliberately local to a trip and browser.
-const defaultAppearance = { font:'original', ink:'', paper:'' };
+const defaultAppearance = { font:'original', ink:'#142c4d', paper:'#fffdf6' };
 const fontChoices = {
   original:{label:'Original journal',family:'inherit'},
   classic:{label:'Classic · Georgia',family:'Georgia, "Times New Roman", serif'},
@@ -62,11 +64,39 @@ const fontChoices = {
   book:{label:'Book · Palatino',family:'Palatino, "Palatino Linotype", "Book Antiqua", Georgia, serif'},
 };
 const appearanceKey=id=>`jadoo:journal:appearance:v1:${id}`;
+// Journal order is a view preference, independent of Itinerary's planned sortOrder.
+const journalOrderKey=id=>`jadoo:journal:day-order:v1:${id}`;
+function readJournalOrders(id){
+  try{
+    const saved=JSON.parse(localStorage.getItem(journalOrderKey(id))||'null');
+    if(saved&&typeof saved==='object'&&!Array.isArray(saved)){
+      return Object.fromEntries(Object.entries(saved).filter(([day,ids])=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&Array.isArray(ids)&&ids.every(id=>typeof id==='string')));
+    }
+  }catch{/* A storage error should not prevent journal access. */}
+  return {};
+}
+function applyJournalOrder(events,ids){
+  if(!ids?.length)return events;
+  const remaining=new Map(events.map(event=>[event.id,event]));
+  const ordered=[];
+  for(const id of ids){
+    if(remaining.has(id)){ordered.push(remaining.get(id));remaining.delete(id);}
+  }
+  // Keep newly added events visible and append them after the custom order.
+  return [...ordered,...remaining.values()];
+}
+function moveJournalEvent(events,sourceId,beforeId){
+  const ids=events.map(event=>event.id);
+  if(!ids.includes(sourceId)||sourceId===beforeId||(beforeId!=null&&!ids.includes(beforeId)))return ids;
+  const next=ids.filter(id=>id!==sourceId);
+  next.splice(beforeId==null?next.length:next.indexOf(beforeId),0,sourceId);
+  return next;
+}
 const validColor=value=>typeof value==='string'&&/^#[0-9a-f]{6}$/i.test(value);
 function readAppearance(id){
   try{
     const saved=JSON.parse(localStorage.getItem(appearanceKey(id))||'null');
-    if(saved&&typeof saved==='object')return {font:Object.hasOwn(fontChoices,saved.font)?saved.font:'original',ink:validColor(saved.ink)?saved.ink:'',paper:validColor(saved.paper)?saved.paper:''};
+    if(saved&&typeof saved==='object')return {font:Object.hasOwn(fontChoices,saved.font)?saved.font:'original',ink:validColor(saved.ink)?saved.ink:defaultAppearance.ink,paper:validColor(saved.paper)?saved.paper:defaultAppearance.paper};
   }catch{/* Use the original design if storage is unavailable. */}
   return {...defaultAppearance};
 }
@@ -104,6 +134,7 @@ const journalAppearanceCSS=`
   .journal-personalized .journal-event-scroll {
     --journal-scroll-thumb:color-mix(in srgb,var(--journal-paper,#fff1df) 82%,black);
     --journal-scroll-thumb-hover:color-mix(in srgb,var(--journal-paper,#fff1df) 72%,black);
+    scrollbar-gutter:stable;
     scrollbar-width:thin;
     scrollbar-color:var(--journal-scroll-thumb) transparent;
   }
@@ -115,6 +146,34 @@ const journalAppearanceCSS=`
     .journal-personalized .journal-event-scroll::-webkit-scrollbar-thumb {background:var(--journal-scroll-thumb);border:0;border-radius:999px;}
     .journal-personalized .journal-event-scroll::-webkit-scrollbar-thumb:hover {background:var(--journal-scroll-thumb-hover);}
     .journal-personalized .journal-event-scroll::-webkit-scrollbar-button {display:none;width:0;height:0;}
+  }
+  .journal-personalized .journal-cost-section {container-type:inline-size;}
+  .journal-personalized .journal-cost-row {display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;align-items:stretch;}
+  .journal-personalized .journal-sticky-note {
+    position:relative;min-width:0;isolation:isolate;
+    background:color-mix(in srgb,var(--journal-paper,#fffdf6) 91%,#c6aa69);
+    border:1px solid color-mix(in srgb,var(--journal-paper,#fffdf6) 73%,#9f8455);
+    box-shadow:1px 3px 7px #65432115;border-radius:5px 12px 5px 5px;
+  }
+  .journal-personalized .journal-sticky-note::before {
+    content:"";position:absolute;top:-5px;left:calc(50% - 23px);width:46px;height:13px;
+    transform:rotate(-4deg);background:color-mix(in srgb,var(--journal-paper,#fffdf6) 55%,#c8a66d);opacity:.72;pointer-events:none;z-index:1;
+  }
+  .journal-personalized .journal-sticky-note::after {
+    content:"";position:absolute;bottom:0;right:0;width:13px;height:13px;
+    background:linear-gradient(135deg,transparent 50%,color-mix(in srgb,var(--journal-paper,#fffdf6) 72%,#9f8455) 51%);pointer-events:none;
+  }
+  .journal-personalized .journal-sticky-inner {padding:.75rem 1rem;display:flex;flex-direction:column;gap:.35rem;}
+  .journal-personalized .journal-sticky-text {overflow-wrap:anywhere;white-space:pre-wrap;}
+  @container (min-width:360px) {
+    .journal-personalized .journal-cost-row {grid-template-columns:repeat(2,minmax(0,1fr));}
+    .journal-personalized .journal-sticky-note {grid-column:1/-1;}
+  }
+  @container (min-width:650px) {
+    .journal-personalized .journal-cost-row[data-has-notes="true"] {grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,2fr);}
+    .journal-personalized .journal-sticky-note {grid-column:auto;min-height:0;}
+    .journal-personalized .journal-sticky-inner {position:absolute;inset:0;min-height:0;}
+    .journal-personalized .journal-sticky-text {min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--journal-paper,#fffdf6) 75%,black) transparent;padding-right:.25rem;}
   }
   .journal-personalized .journal-writing {font-family:inherit;}
   .journal-personalized .journal-reflection-lines {background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(1.9rem - 1px),currentColor calc(1.9rem - 1px),currentColor 1.9rem);opacity:.09;}
@@ -132,7 +191,6 @@ const paperSwatches=[['Cream','#fff1df'],['Ivory','#fffdf6'],['Rose','#fce8e7'],
 function ColorChoices({label,colors,value,original,onChange}){
   return <div className="space-y-2"><p className="text-xs font-semibold uppercase tracking-wider text-[#8c6b51]">{label}</p>
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" aria-pressed={!value} onClick={()=>onChange('')} className={`rounded-full border px-2.5 py-1.5 text-xs ${!value?'border-[#b65b2a] bg-[#f7e4d2] font-semibold':'border-[#e0d3c6] bg-white'}`}>Original</button>
       {colors.map(([name,color])=><button key={color} type="button" title={name} aria-label={`${label}: ${name}`} aria-pressed={value===color} onClick={()=>onChange(color)} className={`grid h-7 w-7 place-items-center rounded-full border border-[#a29485]/60 ring-offset-2 transition ${value===color?'ring-2 ring-[#b65b2a]':''}`} style={{backgroundColor:color}}>{value===color&&<span aria-hidden="true" className="rounded-full bg-white/90 px-0.5 text-xs text-[#443528]">✓</span>}</button>)}
       <label className="flex cursor-pointer items-center gap-1 text-xs text-[#70553e]"><input type="color" aria-label={`Custom ${label.toLowerCase()}`} value={value||original} onChange={e=>onChange(e.target.value)} className="h-7 w-8 cursor-pointer rounded border border-[#e0d3c6] bg-white p-0.5"/> Custom</label>
     </div>
@@ -168,16 +226,16 @@ function AppearancePanel({value,onChange,onClose,notice}){
   const change=(key,next)=>onChange({...value,[key]:next});
   const lowContrast=[value.paper||'#fff1df','#ffffff'].some(bg=>contrastRatio(value.ink||'#15263e',bg)<4.5||(value.ink&&contrastRatio(actualInk(value),bg)<4.5))||contrastRatio(estimateInk(value),estimatePaper(value))<4.5||contrastRatio(actualInk(value),actualPaper(value))<4.5;
   return <section id="journal-appearance" aria-label="Customize journal" className="mb-5 rounded-2xl border border-[#e2c9b0] bg-[#fffcf7] p-4 shadow-sm sm:p-5">
-    <div className="mb-4 flex flex-wrap items-start justify-between gap-2"><div><h3 className="journal-ink font-serif text-xl font-bold text-[#793b19]">Make it yours</h3><p className="mt-1 text-xs text-[#8c6b51]">Choose your journal's type, ink and paper. Headings use your selected ink; journal content uses its complementary ink. The two cost cards keep their complementary colors. Changes are saved on this browser for this trip.</p></div><button type="button" className={toolbarButton} onClick={onClose}><Icon name="check" className="h-4 w-4"/> Done</button></div>
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-2"><div><h3 className="journal-ink font-serif text-xl font-bold text-[#793b19]">Make it yours</h3><p className="mt-1 text-xs text-[#8c6b51]">Choose your journal's type, ink and paper. Headings use your selected ink; journal content uses its complementary ink. The two cost cards keep their complementary colors. Changes are saved on this browser for this trip.</p></div></div>
     <div className="grid gap-4 xl:grid-cols-[1fr_0.75fr]">
       <div className="space-y-4"><label className="block space-y-1"><span className="text-xs font-semibold uppercase tracking-wider text-[#8c6b51]">Font style</span><select className={`${input} max-w-sm`} value={value.font} onChange={e=>change('font',e.target.value)}>{Object.entries(fontChoices).map(([key,choice])=><option key={key} value={key}>{choice.label}</option>)}</select></label>
       <ColorChoices label="Ink color" colors={inkSwatches} value={value.ink} original="#142c4d" onChange={v=>change('ink',v)}/>
-      <ColorChoices label="Paper color" colors={paperSwatches} value={value.paper} original="#fff1df" onChange={v=>change('paper',v)}/></div>
+      <ColorChoices label="Paper color" colors={paperSwatches} value={value.paper} original="#fffdf6" onChange={v=>change('paper',v)}/></div>
       <div className="flex flex-col justify-between rounded-xl border border-[#e3c9b0] p-4 shadow-sm" style={{background:value.paper||'linear-gradient(105deg,#fff7e9,#fae6cd)',color:value.ink||'#15263e',fontFamily:value.font==='original'?'Georgia, serif':fontChoices[value.font].family}}><div><p className="text-[10px] uppercase tracking-[0.18em] opacity-70">A little preview</p><h4 className="mt-3 text-2xl font-bold italic">Dear travel diary,</h4><p className="journal-body-ink mt-3 text-sm leading-relaxed">Today I found a little corner of the world that felt like home.</p></div><div className="journal-body-ink mt-5 border-t border-current/20 pt-2 text-xs italic">Your memories, your own style.</div></div>
     </div>
     {lowContrast&&<p role="status" className="mt-3 text-xs text-amber-800">This ink and paper combination may be difficult to read. Try a darker ink or lighter paper.</p>}
     {notice&&<p role="status" className="mt-2 text-xs text-amber-800">{notice}</p>}
-    <div className="mt-4 flex justify-end"><button type="button" className={`${button} text-[#795236]`} onClick={()=>onChange({...defaultAppearance})}>Reset to original</button></div>
+    <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className={primary} onClick={onClose}><Icon name="check" className="h-4 w-4"/> Done</button><button type="button" className={`${button} text-[#795236]`} onClick={()=>onChange({...defaultAppearance})}>Reset to original</button></div>
   </section>;
 }
 
@@ -228,28 +286,31 @@ function DateNavigator({trip,date,dates,onDate}) {
     <span aria-hidden="true" className="absolute -top-1.5 left-1/2 h-3 w-12 -translate-x-1/2 -rotate-3 rounded-sm bg-[#e9bd86]/70"/>
     <div className="flex items-center justify-between gap-1">
       <button type="button" aria-label="Previous day" disabled={index<=0} onClick={()=>onDate(dates[index-1])} className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#e6d3bf] text-[#8c4926] transition hover:bg-[#fae4cc] disabled:opacity-30"><Icon name="left" className="h-4 w-4"/></button>
-      <div className="min-w-0 text-center"><p className="journal-body-ink text-[10px] font-semibold uppercase tracking-[0.17em] text-[#9b7155]">{month(date)}</p><p className="journal-ink mt-0.5 font-serif text-xl font-bold text-[#793b19]">{inTrip(date)?`Day ${currentDay} of ${trip.totalDays}`:'Extra journal day'}</p></div>
+      <div className="min-w-0 text-center"><p className="journal-body-ink text-[10px] font-semibold uppercase tracking-[0.17em] text-[#9b7155]">{month(date)}</p><p className="journal-ink mt-0.5 font-serif text-xl font-bold tabular-nums text-[#793b19]">{inTrip(date)?`Day ${currentDay} of ${trip.totalDays}`:'Extra journal day'}</p></div>
       <button type="button" aria-label="Next day" disabled={index<0||index>=dates.length-1} onClick={()=>onDate(dates[index+1])} className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#e6d3bf] text-[#8c4926] transition hover:bg-[#fae4cc] disabled:opacity-30"><Icon name="right" className="h-4 w-4"/></button>
     </div>
     <div className="mt-3 grid grid-cols-3 gap-1.5" aria-label="Nearby journal dates">
-      {visibleDates.map(d=>{const active=d===date;return <button type="button" key={d} aria-current={active?'date':undefined} aria-label={`${longDate(d)}, ${inTrip(d)?`day ${dayNumber(d)}`:'extra day'}`} onClick={()=>{if(!active)onDate(d);}} className={`flex min-w-0 flex-col items-center rounded-xl border px-1 py-2 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b65b2a] ${active?'border-[#bc5e2e] bg-[#bc5e2e] text-white shadow-[0_3px_5px_#ac673d35]':'border-[#efdfcd] bg-[#fff6e9] text-[#805333] hover:border-[#c98b60] hover:bg-[#fae5cf]'}`}><span className="text-[10px] font-medium uppercase tracking-wide">{weekday(d)}</span><span className={`${active?'':'journal-ink'} font-serif text-2xl font-bold leading-tight`}>{Number(d.slice(8))}</span><span className={`text-[10px] ${active?'text-white/85':'journal-body-ink text-[#a18065]'}`}>{inTrip(d)?`Day ${dayNumber(d)}`:'Extra'}</span></button>;})}
+      {visibleDates.map((d,slot)=>{const active=d===date;return <button type="button" key={slot} aria-current={active?'date':undefined} aria-label={`${longDate(d)}, ${inTrip(d)?`day ${dayNumber(d)}`:'extra day'}`} onClick={()=>{if(!active)onDate(d);}} className={`flex min-w-0 flex-col items-center rounded-xl border px-1 py-2 transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b65b2a] ${active?'border-[#bc5e2e] bg-[#bc5e2e] text-white shadow-[0_3px_5px_#ac673d35]':'border-[#efdfcd] bg-[#fff6e9] text-[#805333] hover:border-[#c98b60] hover:bg-[#fae5cf]'}`}><span className="text-[10px] font-medium uppercase tracking-wide">{weekday(d)}</span><span className={`${active?'':'journal-ink'} font-serif text-2xl font-bold leading-tight`}>{Number(d.slice(8))}</span><span className={`text-[10px] ${active?'text-white/85':'journal-body-ink text-[#a18065]'}`}>{inTrip(d)?`Day ${dayNumber(d)}`:'Extra'}</span></button>;})}
     </div>
-    <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#efdfcd]" role="progressbar" aria-label="Trip day progress" aria-valuemin={0} aria-valuemax={trip.totalDays} aria-valuenow={Math.round(progress*trip.totalDays)}><div className="h-full rounded-full bg-[#cf8654] transition-all" style={{width:`${progress*100}%`}}/></div>
+    <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#efdfcd]" role="progressbar" aria-label="Trip day progress" aria-valuemin={0} aria-valuemax={trip.totalDays} aria-valuenow={Math.round(progress*trip.totalDays)}><div className="h-full rounded-full bg-[#cf8654] transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{width:`${progress*100}%`}}/></div>
     <label className="journal-body-ink mt-2 flex items-center gap-1.5 text-[#91694e]"><Icon name="calendar" className="h-3.5 w-3.5 shrink-0"/><span className="shrink-0 text-[11px] font-medium">Jump to</span><select aria-label="Journal date" className="journal-body-ink min-w-0 flex-1 cursor-pointer rounded-md border border-[#efdfcd] bg-white/70 px-1 py-1 text-xs text-[#795236]" value={date} onChange={e=>onDate(e.target.value)}>{dates.map(d=><option key={d} value={d}>{shortDate(d)} · {inTrip(d)?`Day ${dayNumber(d)}`:'Extra day'}</option>)}</select></label>
   </div>;
 }
 // All entries can be edited; only unplanned entries may be deleted.
-function JournalEventRow({event,money,selected,canAct,opened,onOpen,onClose,onSelect,onEdit,onDelete}) {
+function JournalEventRow({event,money,selected,canAct,canReorder,dragging,dropBefore,onDragStart,onDragEnd,onMove,opened,onOpen,onClose,onSelect,onEdit,onDelete}) {
   const skipped=event.status==='skipped';
   const unplanned=event.origin==='unplanned';
-  const dot=skipped?'border-[#a1a1aa] bg-[#d4d4d8]':unplanned?'border-[#e77932] bg-[#e77932]':'border-[#527fa7] bg-[#527fa7]';
+  const checked=event.status==='visited'&&!unplanned;
+  const dot=skipped?'bg-[#a1a1aa]':unplanned?'bg-[#e77932]':checked?'bg-[#368151]':'bg-[#527fa7]';
   const actual=event.visit?.actualCostCents;
-  return <div className="group/event relative mb-0.5 min-w-0 rounded-xl" onContextMenu={canAct?e=>{e.preventDefault();if(unplanned)onOpen();else onEdit();}:undefined}>
+  return <div data-journal-event-id={event.id} className={`group/event relative mb-0.5 min-w-0 rounded-xl transition-opacity ${dragging?'opacity-40':''}`} onContextMenu={canAct?e=>{e.preventDefault();if(unplanned)onOpen();else onEdit();}:undefined}>
+    {dropBefore&&<span aria-hidden="true" className="pointer-events-none absolute inset-x-1 -top-0.5 z-20 h-[2px] rounded-full bg-[#a94b2d]"/>}
     <div className="relative flex min-w-0 items-stretch">
-      <button type="button" onClick={onSelect} onKeyDown={e=>{if(canAct&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();onOpen();}}} aria-pressed={selected} className={`flex min-w-0 flex-1 items-start gap-3 rounded-xl border px-3 py-3 text-left transition ${selected?'border-[#f46b23] bg-[#ffead7] shadow-sm':'border-transparent border-b-[#e1cdb8] hover:bg-[#fff7e8]'} ${skipped?'text-[#77716d]':''} ${canAct?'pr-9':''}`}>
-        <span className={`mt-1.5 h-3 w-3 shrink-0 rounded-full border-2 ${dot}`}/>
+      <button type="button" onClick={onSelect} onKeyDown={e=>{if(canAct&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();onOpen();}}} aria-pressed={selected} className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl border px-3 py-3 text-left transition ${selected?'border-[#f46b23] bg-[#ffead7] shadow-sm':'border-transparent border-b-[#e1cdb8] hover:bg-[#fff7e8]'} ${skipped?'text-[#77716d]':''} ${canReorder?'pr-[62px]':canAct?'pr-9':''}`}>
+        <span aria-hidden="true" className={`grid h-4 w-4 shrink-0 place-items-center rounded-full ${dot}`}>{checked&&<Icon name="check" className="h-3 w-3 text-white"/>}</span>
         <span className="min-w-0"><span className={`block break-words font-serif text-lg font-bold leading-tight journal-ink ${skipped?'line-through':''}`}>{unplanned?'✦ ':''}{event.name}</span><span className={`mt-1 block text-sm ${skipped?'text-[#817b75]':event.status==='visited'?'text-[#008635]':'journal-body-ink text-slate-600'}`}>{skipped?'Skipped':`${unplanned?'Unplanned':event.status==='visited'?'Visited':'Planned'} · ${actual==null?'Cost not recorded':`${money(actual)} recorded`}`}</span></span>
       </button>
+      {canReorder&&<button type="button" draggable aria-label={`Reorder ${event.name}. Use up or down arrow keys.`} title="Drag to reorder · ↑ / ↓" onDragStart={onDragStart} onDragEnd={onDragEnd} onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();e.stopPropagation();onMove(e.key==='ArrowUp'?-1:1);}}} className={`absolute right-8 top-1/2 -translate-y-1/2 cursor-grab rounded-md p-1 text-[#92775e] transition-opacity hover:bg-[#f3e2cf] active:cursor-grabbing focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#a95232] ${dragging?'opacity-100':'opacity-60 sm:opacity-0 sm:group-hover/event:opacity-100 sm:group-focus-within/event:opacity-100'}`}><Icon name="grip" className="pointer-events-none h-4 w-4"/></button>}
       {canAct&&<button type="button" aria-label={`More options for ${event.name}`} aria-expanded={opened} aria-controls={opened?`journal-actions-${event.id}`:undefined} title="Visit options" onClick={opened?onClose:onOpen} className={`absolute right-1 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-[#92775e] transition hover:bg-[#f3e2cf] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-[#a95232] ${opened?'bg-[#f3e2cf] opacity-100':'opacity-70 sm:opacity-0 sm:group-hover/event:opacity-100 sm:group-focus-within/event:opacity-100'}`}><Icon name="more" className="h-4 w-4"/></button>}
     </div>
     {canAct&&opened&&<div id={`journal-actions-${event.id}`} role="group" aria-label={`Actions for ${event.name}`} className="relative z-10 ml-auto mt-1 mb-2 w-36 rounded-xl border border-[#e6d8c8] bg-[#fffaf3] p-1 shadow-[0_3px_12px_#79523618]">
@@ -258,11 +319,59 @@ function JournalEventRow({event,money,selected,canAct,opened,onOpen,onClose,onSe
     </div>}
   </div>;
 }
-function EventList({ trip, events, date, dates, selectedId, onDate, onSelect, editing, busy, onEdit, onDelete }) {
+function EventList({ trip, events, date, dates, selectedId, onDate, onSelect, editing, busy, loading, onEdit, onDelete, onReorder }) {
   const money = cents => formatMoney(cents, trip.currency);
   const [openId,setOpenId]=useState(null);
   const listRef=useRef(null);
-  useEffect(()=>{setOpenId(null);},[date,editing,busy]);
+  const dragRef=useRef(null);
+  const [dragId,setDragId]=useState(null);
+  const [dropTarget,setDropTarget]=useState(null);
+  const [reorderAnnouncement,setReorderAnnouncement]=useState('');
+  const canReorder=!editing&&!busy&&!loading&&events.length>1;
+  function clearDrag(){dragRef.current=null;setDragId(null);setDropTarget(null);}
+  useEffect(()=>{setOpenId(null);clearDrag();setReorderAnnouncement('');},[date,editing,busy,loading]);
+  function startDrag(e,eventId){
+    if(!canReorder){e.preventDefault();return;}
+    dragRef.current={id:eventId};
+    e.dataTransfer.effectAllowed='move';
+    e.dataTransfer.setData('text/plain',eventId);
+    const row=e.currentTarget.closest('[data-journal-event-id]');
+    if(row){const rect=row.getBoundingClientRect();e.dataTransfer.setDragImage(row,e.clientX-rect.left,e.clientY-rect.top);}
+    setOpenId(null);setDragId(eventId);setDropTarget(null);
+  }
+  function targetAt(y){
+    const source=dragRef.current?.id;
+    const rows=Array.from(listRef.current?.querySelectorAll('[data-journal-event-id]')??[]).filter(row=>row.dataset.journalEventId!==source);
+    const before=rows.find(row=>{const rect=row.getBoundingClientRect();return y<rect.top+rect.height/2;});
+    return {beforeId:before?.dataset.journalEventId??null};
+  }
+  function handleDragOver(e){
+    if(!canReorder||!dragRef.current)return;
+    e.preventDefault();e.dataTransfer.dropEffect='move';
+    const target=targetAt(e.clientY);
+    setDropTarget(old=>old&&old.beforeId===target.beforeId?old:target);
+  }
+  function commitMove(source,before){
+    const next=moveJournalEvent(events,source,before);
+    if(next.every((id,index)=>id===events[index].id))return;
+    onReorder(next);
+    setReorderAnnouncement(`${events.find(event=>event.id===source)?.name??'Event'} moved to position ${next.indexOf(source)+1} of ${next.length}.`);
+  }
+  function handleDrop(e){
+    if(!canReorder||!dragRef.current)return;
+    e.preventDefault();
+    const source=dragRef.current.id;
+    const target=targetAt(e.clientY);
+    clearDrag();commitMove(source,target.beforeId);
+  }
+  function keyboardMove(source,direction){
+    if(!canReorder)return;
+    const index=events.findIndex(event=>event.id===source);
+    const dest=index+direction;
+    if(index<0||dest<0||dest>=events.length)return;
+    setOpenId(null);
+    commitMove(source,direction<0?events[dest].id:events[dest+1]?.id??null);
+  }
   useEffect(()=>{
     if(!openId)return;
     const outside=e=>{if(!listRef.current?.contains(e.target))setOpenId(null);};
@@ -279,11 +388,14 @@ function EventList({ trip, events, date, dates, selectedId, onDate, onSelect, ed
       <DestinationStamp trip={trip}/>
     </div>
     <DateNavigator trip={trip} date={date} dates={dates} onDate={onDate}/>
-    <div ref={listRef} className={`journal-event-scroll min-h-0 ${editing ? '' : 'lg:flex-1 lg:overflow-y-auto'} pr-2`}>
-      {events.map(event=><JournalEventRow key={event.id} event={event} money={money} selected={event.id===selectedId} canAct={!editing&&!busy} opened={openId===event.id} onOpen={()=>setOpenId(event.id)} onClose={()=>setOpenId(null)} onSelect={()=>{setOpenId(null);onSelect(event.id);}} onEdit={()=>{setOpenId(null);onEdit(event.id);}} onDelete={()=>{setOpenId(null);onDelete(event.id);}}/>)}
-      {!events.length && <p className="journal-body-ink px-3 py-6 text-sm text-[#92775e]">No events for this day.</p>}
+    <div ref={listRef} className={`journal-event-scroll min-h-0 ${editing ? '' : 'lg:flex-1 lg:overflow-y-auto'} pr-2`} aria-busy={loading} onDragOver={handleDragOver} onDrop={handleDrop} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDropTarget(null);}}>
+      {events.map(event=><JournalEventRow key={event.id} event={event} money={money} selected={event.id===selectedId} canAct={!editing&&!busy&&!dragId} canReorder={canReorder} dragging={dragId===event.id} dropBefore={Boolean(dragId&&dropTarget?.beforeId===event.id)} onDragStart={e=>startDrag(e,event.id)} onDragEnd={clearDrag} onMove={direction=>keyboardMove(event.id,direction)} opened={openId===event.id} onOpen={()=>setOpenId(event.id)} onClose={()=>setOpenId(null)} onSelect={()=>{setOpenId(null);onSelect(event.id);}} onEdit={()=>{setOpenId(null);onEdit(event.id);}} onDelete={()=>{setOpenId(null);onDelete(event.id);}}/>)}
+      {dragId&&dropTarget&&dropTarget.beforeId===null&&<div aria-hidden="true" className="mx-1 h-[2px] rounded-full bg-[#a94b2d]"/>}
+      {loading && !events.length && <div className="space-y-2 px-1 py-2" role="status"><span className="sr-only">Loading journal entries…</span>{[0,1,2].map(i=><div key={i} aria-hidden="true" className="flex h-[66px] items-center gap-3 rounded-xl border border-current/5 px-3"><span className="h-3 w-3 shrink-0 rounded-full bg-current/10"/><span className="flex flex-1 flex-col gap-2"><span className="h-3 w-3/4 rounded bg-current/10"/><span className="h-2.5 w-1/2 rounded bg-current/5"/></span></div>)}</div>}
+      {!loading && !events.length && <p className="journal-body-ink px-3 py-6 text-sm text-[#92775e]">No events for this day.</p>}
     </div>
-    {!editing&&events.length>0&&<p className="journal-body-ink mt-2 shrink-0 px-1 text-[10px] leading-relaxed text-[#92775e]">Right-click or use ⋯ for visit options.</p>}
+    {!editing&&<p aria-hidden={!events.length} className={`journal-body-ink mt-2 shrink-0 px-1 text-[10px] leading-relaxed text-[#92775e] ${events.length?'':'invisible'}`}>Drag ⋮⋮ to reorder · Right-click or use ⋯ for options.</p>}
+    <span className="sr-only" role="status" aria-live="polite">{reorderAnnouncement}</span>
     <DestinationArtwork trip={trip}/>
     </div>
   </aside>;
@@ -423,9 +535,9 @@ function Entry({event,date,trip,onSave,onEditing,editing,busy,selectedPhotoId,on
       <div className="grid grid-cols-2 gap-2">{['lat','lng'].map((key,i)=><Field key={key} label={i?'Longitude':'Latitude'}><input required className={input} type="number" step="any" min={i?-180:-90} max={i?180:90} value={draft.place[key]??''} onChange={e=>set('place',{...draft.place,[key]:e.target.value,googlePlaceId:null,name:null})}/></Field>)}</div>
     </div>}
     {editing&&state!=='planned'&&<div className="grid gap-3 sm:grid-cols-2"><Field label="Visit date"><input required className={input} type="date" value={draft.visitDate} onChange={e=>set('visitDate',e.target.value)}/></Field>{state==='visited'&&<Field label="Visit time (optional)"><input className={input} type="time" value={draft.visitTime} onChange={e=>set('visitTime',e.target.value)}/></Field>}</div>}
-    <section className="space-y-3 pt-3" aria-label="Visit expenses">
+    <section className="journal-cost-section space-y-3 pt-3" aria-label="Visit expenses and notes">
       <div className="journal-ink flex items-center gap-3 text-[#704d39]"><span className="text-[11px] font-semibold uppercase tracking-[0.18em]">Travel expenses</span><span aria-hidden="true" className="h-px flex-1 bg-current opacity-15"/><span className="journal-body-ink text-xs opacity-70">{trip.currency}</span></div>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="journal-cost-row" data-has-notes={event.origin==='planned'}>
         <div className="journal-cost-estimate journal-detail-ink flex min-w-0 flex-col rounded-2xl border border-current/10 px-3 py-2.5 text-[#29465f] sm:px-4 sm:py-3">
           <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Estimated Cost</h3><span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/45"><Icon name="coins" className="h-4 w-4"/></span></div>
           <p className="mt-1 break-words font-serif text-2xl font-bold tabular-nums sm:text-3xl">{money(event.estimatedCostCents)}</p>
@@ -436,13 +548,18 @@ function Entry({event,date,trip,onSave,onEditing,editing,busy,selectedPhotoId,on
           {editing&&state==='visited'?<ActualCostInput draft={draft} onChange={v=>set('cost',v)} className="mt-1 w-full min-w-0 rounded-lg border border-current/20 bg-transparent px-2 py-1 font-serif text-xl sm:text-2xl font-bold tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-current/40"/>:<p className="mt-1 break-words font-serif text-2xl font-bold tabular-nums sm:text-3xl">{state==='planned'?'—':money(actual)}</p>}
           <div className="mt-auto flex flex-wrap items-center gap-2 pt-1.5">{!editing&&state==='visited'&&actual!=null&&event.estimatedCostCents!=null?<Budget estimate={event.estimatedCostCents} actual={actual} currency={trip.currency}/>:<p className="text-xs opacity-75">{state==='skipped'?'Visit skipped':state==='planned'?'Not visited yet':editing?(draft.items.length?'Calculated from expense details':'Amount actually spent'):actual==null?'Not recorded':'Recorded spending'}</p>}</div>
         </div>
+        {event.origin==='planned'&&<section className="journal-sticky-note journal-body-ink text-[#58483c]" aria-label="Original Notes">
+          <div className="journal-sticky-inner">
+            <div className="journal-ink flex shrink-0 flex-wrap items-baseline gap-x-2 gap-y-0.5"><h3 className="font-serif text-base font-bold italic">Original Notes</h3><span className="journal-body-ink text-[10px] uppercase tracking-wider opacity-70">Before the visit</span></div>
+            <p tabIndex={0} className="journal-sticky-text text-sm italic leading-relaxed focus-visible:outline-2 focus-visible:outline-current/40" aria-label="Original planning note">{event.planningNote||'No original notes.'}</p>
+          </div>
+        </section>}
       </div>
       <section className="journal-detail-paper journal-body-ink rounded-2xl border border-current/10 p-4 text-[#58483c] sm:p-5" aria-label="Expense Details">
         <div className="journal-ink mb-3 flex items-center gap-3"><Icon name="receipt" className="h-5 w-5 shrink-0"/><h3 className="font-serif text-lg font-bold">Expense Details</h3><span aria-hidden="true" className="h-px flex-1 bg-current opacity-15"/></div>
         {editing&&state==='visited'?<ExpenseEditor currency={trip.currency} items={draft.items} onChange={v=>set('items',v)}/>:state==='skipped'||state==='planned'?<p className="text-sm opacity-70">No expenses recorded.</p>:visit?.expenseItems?.length?<div className="space-y-2"><div className="journal-ink grid grid-cols-[minmax(0,1fr)_auto] gap-3 border-b border-dashed border-current/20 pb-2 text-[11px] font-semibold uppercase tracking-wider opacity-70"><span>Item</span><span>Amount</span></div>{visit.expenseItems.map((i,k)=><div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 border-b border-dashed border-current/15 py-1.5 text-sm" key={i.id??k}><span className="break-words">{i.label}{i.quantity>1&&<span className="ml-1 text-xs opacity-70">× {i.quantity}</span>}</span><span className="font-medium tabular-nums">{money(i.totalCents??i.quantity*i.unitAmountCents)}</span></div>)}<div className="flex justify-between gap-3 pt-2 text-sm font-bold"><span className="journal-ink">Itemized total</span><span className="tabular-nums">{money(visit.expenseItems.reduce((sum,i)=>sum+(i.totalCents??i.quantity*i.unitAmountCents),0))}</span></div></div>:<p className="text-sm opacity-70">No expense details yet.</p>}
       </section>
     </section>
-    {event.origin==='planned'&&<section className="journal-detail-paper journal-plan-note journal-body-ink rounded-2xl border border-current/10 p-4 text-[#58483c] sm:p-5" aria-label="Original Notes"><div className="journal-ink flex items-center gap-2"><Icon name="calendar" className="h-5 w-5 shrink-0"/><h3 className="font-serif text-lg font-bold">Original Notes <span className="text-xs font-normal opacity-70">(Plan)</span></h3><span className="journal-body-ink ml-auto text-[10px] uppercase tracking-wider opacity-60">Before the visit</span></div><p className="mt-3 whitespace-pre-wrap break-words border-l-2 border-current/20 pl-3 text-sm italic leading-relaxed">{event.planningNote||'No original notes.'}</p></section>}
     <section className="journal-note journal-body-ink relative overflow-hidden rounded-2xl border border-current/10 bg-[#fff1df] p-4 text-[#704d39] sm:p-6" aria-label={state==='skipped'?'Reason for skipping':'My Reflection'}>
       <div className="mb-3"><p className="text-[10px] font-semibold uppercase tracking-[0.22em] opacity-65">A page from my diary</p><h3 className="journal-ink mt-1 font-serif text-2xl font-bold italic">{state==='skipped'?'Reason for skipping':'My Reflection'}</h3></div>
       <div className="relative"><div aria-hidden="true" className="journal-reflection-lines pointer-events-none absolute inset-0"/>{editing&&state!=='planned'?<div className="relative">
@@ -718,6 +835,27 @@ export default function JournalPage() {
   return <JournalContent key={trip.id} trip={trip}/>;
 }
 
+// Cache only within this mounted journal and invalidate all reads after a mutation.
+function useJournalResource(cache,key,load) {
+  const [result,setResult]=useState(null);
+  useEffect(()=>{
+    if(key==null||cache.has(key))return;
+    const controller=new AbortController();
+    load(controller.signal).then(data=>{
+      if(controller.signal.aborted)return;
+      cache.set(key,data);
+      setResult({cache,key,status:'success',data,error:null});
+    },error=>{
+      if(!controller.signal.aborted)setResult({cache,key,status:'error',data:null,error});
+    });
+    return ()=>controller.abort();
+  },[cache,key]);
+  if(key==null)return {status:'success',data:null,error:null};
+  if(cache.has(key))return {status:'success',data:cache.get(key),error:null};
+  if(result?.cache===cache&&result.key===key)return result;
+  return {status:'loading',data:null,error:null};
+}
+
 function JournalContent({trip}) {
   const {tripId,date:routeDate}=useParams();
   const [params]=useSearchParams();
@@ -726,8 +864,13 @@ function JournalContent({trip}) {
   const [adding,setAdding]=useState(false);
   const [busy,setBusy]=useState(false);
   const [revision,setRevision]=useState(0);
+  const dayCache=useMemo(()=>new Map(),[tripId,revision]);
+  const eventCache=useMemo(()=>new Map(),[tripId,revision]);
+  const entryPanelRef=useRef(null);
+  const settledHeight=useRef(0);
   const [notice,setNotice]=useState('');
   const [appearance,setAppearance]=useState(()=>readAppearance(trip.id));
+  const [journalOrders,setJournalOrders]=useState(()=>readJournalOrders(trip.id));
   const [photoFocus,setPhotoFocus]=useState(null);
   const [customizing,setCustomizing]=useState(false);
   const [appearanceNotice,setAppearanceNotice]=useState('');
@@ -742,15 +885,45 @@ function JournalContent({trip}) {
   const dateState=useApiData(signal=>getJournalDates(tripId,signal),[tripId,revision]);
   const validDate=/^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(dateObject(date).getTime())&&dateObject(date).toISOString().slice(0,10)===date;
   const dates=tripDates(trip,[...(dateState.data?.dates??[]),...(validDate?[date]:[])]);
-  const list=useApiData(async signal=>validDate?{...await getJournal(tripId,date,signal),revision}:null,[tripId,date,revision]);
+  const list=useJournalResource(dayCache,validDate?date:null,async signal=>({...await getJournal(tripId,date,signal),revision}));
   const listReady=list.data?.date===date&&list.data?.revision===revision;
-  const daily=listReady?list.data.events:[];
+  const daily=listReady?applyJournalOrder(list.data.events,journalOrders[date]):[];
   const requested=params.get('event');
   const selected=daily.find(e=>e.id===requested)??daily[0];
   const id=selected?.id;
   const editing=Boolean(id&&editId===id);
-  const detail=useApiData(async signal=>id?{...await getEvent(id,signal),revision}:null,[id,revision]);
+  const detail=useJournalResource(eventCache,id??null,async signal=>({...await getEvent(id,signal),revision}));
   const event=id&&detail.data?.event?.id===id&&detail.data?.revision===revision?detail.data.event:null;
+  // Warm the neighboring days after the current list is ready. Prefetch is optional;
+  // a failed or aborted request never becomes an empty day in the cache.
+  const dayIndex=dates.indexOf(date);
+  const previousDay=dates[dayIndex-1];
+  const nextDay=dates[dayIndex+1];
+  useEffect(()=>{
+    if(!listReady||list.status!=='success')return;
+    const controller=new AbortController();
+    for(const neighbor of [previousDay,nextDay]){
+      if(!neighbor||dayCache.has(neighbor))continue;
+      getJournal(tripId,neighbor,controller.signal).then(data=>{
+        if(!controller.signal.aborted&&!dayCache.has(neighbor))dayCache.set(neighbor,{...data,revision});
+      }).catch(()=>{});
+    }
+    return ()=>controller.abort();
+  },[dayCache,tripId,revision,date,listReady,list.status,previousDay,nextDay]);
+  const loadError=list.error??(id?detail.error:null);
+  const loading=Boolean(!listReady||(id&&!event)||list.status==='loading'||(id&&detail.status==='loading'));
+  // Measure only settled content, not the temporary loading panel. Preserve its
+  // height while the next entry loads so the equal-height notebook does not jump.
+  useLayoutEffect(()=>{
+    if(loading||loadError||!validDate||!entryPanelRef.current)return;
+    const panel=entryPanelRef.current;
+    const measure=()=>{settledHeight.current=panel.getBoundingClientRect().height;};
+    measure();
+    if(typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(measure);
+    observer.observe(panel);
+    return ()=>observer.disconnect();
+  },[loading,loadError,validDate]);
   useEffect(()=>{
     if(validDate&&(!routeDate||(list.status==='success'&&listReady&&requested!==(id??null)))){
       navigate(paths.journal(tripId,date,{event:id}),{replace:true});
@@ -758,6 +931,16 @@ function JournalContent({trip}) {
   },[validDate,routeDate,requested,id,tripId,date,navigate,list.status,listReady]);
   useEffect(()=>{setEditId(null);setAdding(false);},[tripId,date]);
   useEffect(()=>{setEditId(current=>current&&current!==requested?null:current);setAdding(false);},[requested]);
+  function reorderEvents(nextIds){
+    if(busy||editing||adding||loading||!listReady)return;
+    if(nextIds.length!==daily.length||new Set(nextIds).size!==daily.length||nextIds.some(id=>!daily.some(event=>event.id===id)))return;
+    const next={...journalOrders,[date]:nextIds};
+    // Retain the entry currently open on the right, even when its position changes.
+    if(id&&requested!==id)navigate(paths.journal(tripId,date,{event:id}),{replace:true});
+    setJournalOrders(next);
+    try{localStorage.setItem(journalOrderKey(trip.id),JSON.stringify(next));}
+    catch{setNotice('Order changed, but browser storage is unavailable. It may reset when you leave this journal.');}
+  }
   function editEvent(eventId){
     if(busy||editing||adding||!daily.some(e=>e.id===eventId))return;
     setNotice('');
@@ -829,27 +1012,25 @@ function JournalContent({trip}) {
     finally{setBusy(false);}
   }
   if(!validDate)return <section className="mt-6 rounded-xl bg-white p-6"><p>Invalid journal date.</p><Link className="text-orange-700 underline" to={paths.journal(tripId,defaultDate)}>Open journal</Link></section>;
-  const loading=!listReady||(id&&!event)||list.status==='loading'||(id&&detail.status==='loading');
-  const loadError=list.error??(id?detail.error:null);
   return <section className="journal-personalized mt-5 rounded-3xl bg-white p-4 text-[#15263e] sm:p-6" data-custom-font={appearance.font!=='original'} data-custom-ink={Boolean(appearance.ink)} data-custom-paper={Boolean(appearance.paper)} style={{'--journal-font':fontChoices[appearance.font].family,'--journal-ink':appearance.ink||'#15263e','--journal-paper':appearance.paper||'#fff1df','--journal-estimate-paper':estimatePaper(appearance),'--journal-actual-paper':actualPaper(appearance),'--journal-actual-ink':actualInk(appearance),'--journal-body-ink':actualInk(appearance)}}>
     <style>{journalAppearanceCSS}</style>
     <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
       <div><h2 className="journal-ink font-serif text-3xl font-bold text-[#142c4d]">Travel Journal</h2><p className="journal-body-ink mt-1 text-sm text-slate-600">{shortDate(date)} · {trip.currency}</p></div>
       <div className="flex max-w-full flex-wrap items-center gap-2 sm:justify-end" aria-label="Journal actions">
-        <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-[26px] border border-[#e6d8c8] bg-[#fffaf3] p-1 shadow-[0_2px_6px_#7952360c]">
-          <button type="button" className={`${toolbarButton} ${customizing?toolbarActive:''}`} aria-expanded={customizing} aria-controls="journal-appearance" onClick={()=>setCustomizing(v=>!v)}>
-            <Icon name="palette" className="h-[17px] w-[17px]"/> Customize
-          </button>
-        </div>
-        {editing ? <button type="submit" form="journal-edit-form" className={primary} disabled={!event||busy}><Icon name="check" className="h-[17px] w-[17px]"/> {busy?'Saving…':'Save changes'}</button> : <button type="button" disabled={busy||loading} className={primary} onClick={()=>setAdding(true)}><Icon name="plus" className="h-[17px] w-[17px]"/> Add Visit</button>}
+        <button type="button" className={`${button} ${headerAction} ${customizing?toolbarActive:''}`} aria-expanded={customizing} aria-controls="journal-appearance" onClick={()=>setCustomizing(v=>!v)}>
+          <Icon name="palette" className="h-[17px] w-[17px]"/> Customize
+        </button>
+        {editing ? <button type="submit" form="journal-edit-form" className={`${primary} ${headerAction}`} disabled={!event||busy}><Icon name="check" className="h-[17px] w-[17px]"/> {busy?'Saving…':'Save changes'}</button> : <button type="button" disabled={busy||loading} className={`${primary} ${headerAction}`} onClick={()=>setAdding(true)}><Icon name="plus" className="h-[17px] w-[17px]"/> Add Visit</button>}
       </div>
     </header>
     {customizing&&<AppearancePanel value={appearance} onChange={changeAppearance} onClose={()=>setCustomizing(false)} notice={appearanceNotice}/>}
     {notice&&<p role="alert" className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{notice}</p>}
     {dateState.error&&<p role="alert" className="mb-3 text-sm text-red-700">Could not load extra visit dates: {dateState.error.message}</p>}
     <div className={`grid gap-6 lg:grid-cols-[minmax(250px,0.95fr)_minmax(0,2.45fr)] ${editing ? 'items-start' : 'items-stretch'}`}>
-      <EventList trip={trip} editing={editing} busy={busy||adding} onEdit={editEvent} onDelete={removeEvent} events={daily} date={date} dates={dates} selectedId={id} onDate={d=>moveTo(d)} onSelect={eventId=>{if(eventId!==id)moveTo(date,eventId);}}/>
-      {loadError?<div role="alert" className="min-h-[350px] rounded-xl bg-white p-6 text-red-800">{loadError.message}<button className={`${button} ml-3`} onClick={()=>setRevision(v=>v+1)}>Retry</button></div>:loading?<div className="min-h-[350px] rounded-xl bg-white p-6" role="status">Loading journal…</div>:event?<Entry key={`${date}-${event.id}-${editing}-${revision}`} event={event} date={date} trip={trip} editing={editing} busy={busy} onEditing={()=>setEditId(null)} onSave={saveEvent} selectedPhotoId={photoFocus?.eventId===event.id?photoFocus.id:null} onSelectPhoto={id=>setPhotoFocus({eventId:event.id,id})}/>:<div className="flex min-h-[350px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[#dbc5ae] bg-white/65 p-6 text-center"><Icon name="calendar" className="h-12 w-12 text-[#c39a74]"/><h3 className="journal-ink font-serif text-2xl font-bold">No journal entries yet</h3><p className="journal-body-ink text-sm text-slate-500">Choose another date or add an unplanned visit to begin.</p><button type="button" className={primary} disabled={busy} onClick={()=>setAdding(true)}><Icon name="plus" className="h-4 w-4"/> Add Visit</button></div>}
+      <EventList trip={trip} editing={editing} busy={busy||adding||Boolean(loading)} loading={!listReady&&!list.error} onEdit={editEvent} onDelete={removeEvent} onReorder={reorderEvents} events={daily} date={date} dates={dates} selectedId={id} onDate={d=>moveTo(d)} onSelect={eventId=>{if(eventId!==id)moveTo(date,eventId);}}/>
+      <div ref={entryPanelRef} className="min-w-0 self-start" aria-busy={Boolean(loading&&!loadError)} style={loading&&!loadError&&settledHeight.current?{minHeight:settledHeight.current}:undefined}>
+      {loadError?<div role="alert" className="min-h-[350px] rounded-xl bg-white p-6 text-red-800">{loadError.message}<button className={`${button} ml-3`} onClick={()=>setRevision(v=>v+1)}>Retry</button></div>:loading?<div className="min-h-[350px] space-y-4 rounded-xl bg-white p-4 sm:p-6" role="status"><span className="sr-only">Loading journal…</span><div aria-hidden="true" className="aspect-video w-full rounded-2xl bg-[#f5f2ee]"/><div aria-hidden="true" className="h-7 w-2/5 rounded bg-[#f5f2ee]"/><div aria-hidden="true" className="grid grid-cols-2 gap-3"><div className="h-16 rounded-xl bg-[#f5f2ee]"/><div className="h-16 rounded-xl bg-[#f5f2ee]"/></div></div>:event?<Entry key={`${date}-${event.id}-${editing}-${revision}`} event={event} date={date} trip={trip} editing={editing} busy={busy} onEditing={()=>setEditId(null)} onSave={saveEvent} selectedPhotoId={photoFocus?.eventId===event.id?photoFocus.id:null} onSelectPhoto={id=>setPhotoFocus({eventId:event.id,id})}/>:<div className="flex min-h-[350px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[#dbc5ae] bg-white/65 p-6 text-center"><Icon name="calendar" className="h-12 w-12 text-[#c39a74]"/><h3 className="journal-ink font-serif text-2xl font-bold">No journal entries yet</h3><p className="journal-body-ink text-sm text-slate-500">Choose another date or add an unplanned visit to begin.</p><button type="button" className={primary} disabled={busy} onClick={()=>setAdding(true)}><Icon name="plus" className="h-4 w-4"/> Add Visit</button></div>}
+      </div>
     </div>
     {adding&&<AddVisitModal trip={trip} date={date} busy={busy} onClose={()=>{if(!busy)setAdding(false);}} onAdd={addEvent}/>}
   </section>;
