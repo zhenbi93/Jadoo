@@ -1,14 +1,19 @@
 // Loads a resource only if it belongs to the user. A missing resource and someone else's resource
 // both return 404, so the API never reveals whether an id exists.
 import { prisma } from '../db.js';
+import type { Prisma } from '@prisma/client';
 import { notFound } from './errors.js';
 import { photoMetaSelect } from './serialize.js';
+import { tripCoverMetadata } from './tripCover.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID_PATTERN.test(value);
+export const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID_PATTERN.test(value);
 
-export async function getOwnedTrip(userId: string, tripId: unknown) {
-  const trip = isUuid(tripId) && await prisma.trip.findFirst({ where: { id: tripId, userId } });
+export async function getOwnedTrip(userId: string, tripId: unknown, db: Pick<Prisma.TransactionClient, 'trip'> = prisma) {
+  const trip = isUuid(tripId) && await db.trip.findFirst({
+    where: { id: tripId, userId },
+    include: tripCoverMetadata,
+  });
   if (!trip) throw notFound('Trip not found.');
   return trip;
 }
