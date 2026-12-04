@@ -94,9 +94,21 @@ model Trip {
   updatedAt   DateTime   @updatedAt @map("updated_at")
   events      Event[]
   dayRoutes   DayRoute[]
+  cover       TripCover?
 
   @@index([userId, startDate])
   @@map("trips")
+}
+
+/// An optional cover chosen by the traveler. Read image bytes only when serving the cover.
+model TripCover {
+  tripId    String   @id @map("trip_id") @db.Uuid
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  mimeType  String   @map("mime_type")
+  data      Bytes
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("trip_covers")
 }
 
 /// The planning side of a place in a trip. The actual visit is stored separately in Visit.

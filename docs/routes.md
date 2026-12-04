@@ -22,6 +22,7 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 | `/register` | `RegisterPage` | 02 | none | |
 | `/trips` | `TripsPage` | 03 | Main | `?filter=upcoming\|past`. No filter means all trips. |
 | `/trips/new` | `CreateTripPage` | 03 create | Main | |
+| `/trips/:tripId/edit` | `EditTripPage` | 03 edit | Main | `?filter=upcoming\|past` keeps the previous filter on return. |
 | `/trips/:tripId` | — | — | Main + Trip | Redirects to `explore`. |
 | `/trips/:tripId/explore` | `ExplorePage` | 04 | Main + Trip | `?event=<eventId>` selects a map pin. |
 | `/trips/:tripId/itinerary` | `ItineraryPage` | 05 | Main + Trip | The page picks a default day. |
@@ -79,7 +80,7 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 | 08 Expenses | Date picker | `paths.expenses(tripId, { date })` |
 | 08 Expenses | Missing cost: Add cost in journal → | `paths.journal(tripId, date, { event })` |
 
-My trips loads trips for the signed-in account. After the create-trip form saves a trip, it returns to My trips and loads the updated list. New trips use the Earth image as their default cover.
+My trips loads trips for the signed-in account. After saving a new or edited trip, the form returns to My trips and loads the updated list. New trips use the Earth image as their default cover. The trip-card actions also open a confirmation before deleting the trip and its related records.
 
 The placeholder pages link to sample records from `demo` in `pages/Placeholder.jsx`. Those ids belong to the demo data from `npm run db:seed`, so the links open real records.
 

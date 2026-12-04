@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { createTrip } from '../api/trips.js';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { createTrip, getTrip, updateTrip } from '../api/trips.js';
+import PageMessage, { RequestError } from '../components/PageMessage.jsx';
+import TripCoverField from '../components/TripCoverField.jsx';
 import { localToday } from '../lib/format.js';
+import { useApiData } from '../lib/useApiData.js';
 import { paths } from '../routes/paths.js';
 import countries from '../trip-countries.json';
 import { TripsIntro } from './TripsPage.jsx';
@@ -24,7 +27,7 @@ function parseDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value) ? date : null;
 }
 
-function getErrors(draft, startDate, endDate, today) {
+function getErrors(draft, startDate, endDate, earliestStart) {
   const errors = {};
   if (!draft.name.trim()) errors.name = 'Enter a trip name.';
   if (!draft.country) errors.country = 'Select a country.';
@@ -32,7 +35,7 @@ function getErrors(draft, startDate, endDate, today) {
   else if (!draft.city) errors.city = 'Select a city.';
   if (!startDate || draft.startDate > latestStart) {
     errors.startDate = 'Choose a valid start date.';
-  } else if (draft.startDate < today) {
+  } else if (earliestStart && draft.startDate < earliestStart) {
     errors.startDate = 'Start date must be today or later.';
   }
   if (!endDate) {
@@ -146,14 +149,40 @@ function TripPreview({ name, destination, dates, nights }) {
 }
 
 export default function CreateTripPage() {
+  return <TripForm backTo={paths.trips()} />;
+}
+
+export function EditTripPage() {
+  const { tripId } = useParams();
+  const [params] = useSearchParams();
+  const backTo = paths.trips({ filter: params.get('filter') });
+  const { data, status, error } = useApiData((signal) => getTrip(tripId, {}, signal), [tripId]);
+  if (status === 'success' && data.trip.id === tripId.toLowerCase()) {
+    return <TripForm key={tripId} trip={data.trip} backTo={backTo} />;
+  }
+  return (
+    <main className="trip-container trip-main">
+      {status === 'error' ? (
+        <RequestError error={error} notFoundTitle="Trip not found" backTo={backTo} backLabel="Back to My trips" />
+      ) : <PageMessage title="Loading trip…" />}
+    </main>
+  );
+}
+
+function TripForm({ trip, backTo }) {
   const navigate = useNavigate();
-  const [draft, setDraft] = useState({
+  const [draft, setDraft] = useState(() => trip ? {
+    name: trip.name, country: trip.countryCode, region: trip.region ?? unlistedRegion, city: trip.city,
+    startDate: trip.startDate, endDate: trip.endDate,
+  } : {
     name: '', country: '', region: '', city: '', startDate: '', endDate: '',
   });
   const [submitted, setSubmitted] = useState(false);
   const [today, setToday] = useState(localToday);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [cover, setCover] = useState(undefined);
+  const [readingCover, setReadingCover] = useState(false);
   const pendingSave = useRef(null);
   const countryData = useCountryRegions(draft.country);
 
@@ -168,14 +197,26 @@ export default function CreateTripPage() {
     };
   }, []);
 
-  const countryName = countries.find(({ code }) => code === draft.country)?.name;
-  const regions = countryData?.regions ?? [];
-  const selectedRegion = regions.find(({ name }) => (name ?? unlistedRegion) === draft.region);
-  const destinationParts = [draft.city, selectedRegion?.name, countryName].filter(Boolean);
+  const countryOptions = trip && !countries.some(({ code }) => code === trip.countryCode)
+    ? [...countries, { code: trip.countryCode, name: trip.countryName }]
+    : countries;
+  const countryName = countryOptions.find(({ code }) => code === draft.country)?.name;
+  const regions = (countryData?.regions ?? []).map(({ name, cities }) => ({ name: name ?? unlistedRegion, cities }));
+  const originalRegion = trip?.region ?? unlistedRegion;
+  if (trip && trip.countryCode === draft.country && !regions.some(({ name }) => name === originalRegion)) {
+    regions.push({ name: originalRegion, cities: [] });
+  }
+  const selectedRegion = regions.find(({ name }) => name === draft.region);
+  const cities = selectedRegion?.cities ?? [];
+  const cityOptions = trip && trip.countryCode === draft.country && draft.region === originalRegion && !cities.includes(trip.city)
+    ? [...cities, trip.city]
+    : cities;
+  const region = draft.region && draft.region !== unlistedRegion ? draft.region : null;
+  const destinationParts = [draft.city, region, countryName].filter(Boolean);
   const destination = [...new Set(destinationParts)].join(', ');
   const startDate = parseDate(draft.startDate);
   const endDate = parseDate(draft.endDate);
-  const errors = getErrors(draft, startDate, endDate, today);
+  const errors = getErrors(draft, startDate, endDate, trip ? undefined : today);
   const earliestEnd = errors.startDate
     ? undefined
     : new Date(startDate.getTime() + millisecondsPerDay).toISOString().slice(0, 10);
@@ -202,11 +243,11 @@ export default function CreateTripPage() {
 
   async function submitTrip(event) {
     event.preventDefault();
-    if (pendingSave.current) return;
+    if (pendingSave.current || readingCover) return;
     const currentDate = localToday();
     setToday(currentDate);
     setSaveError(null);
-    const firstInvalid = Object.keys(getErrors(draft, startDate, endDate, currentDate))[0];
+    const firstInvalid = Object.keys(getErrors(draft, startDate, endDate, trip ? undefined : currentDate))[0];
     if (firstInvalid) {
       setSubmitted(true);
       event.currentTarget.elements.namedItem(firstInvalid)?.focus();
@@ -216,16 +257,26 @@ export default function CreateTripPage() {
     pendingSave.current = controller;
     setSaving(true);
     try {
-      await createTrip({
+      const destinationFields = {
+        countryCode: draft.country, countryName, region, city: draft.city,
+      };
+      const fields = {
         name: draft.name,
-        countryCode: draft.country,
-        countryName,
-        region: selectedRegion?.name ?? null,
-        city: draft.city,
         startDate: draft.startDate,
         endDate: draft.endDate,
-      }, controller.signal);
-      if (!controller.signal.aborted) navigate(paths.trips(), { replace: true });
+      };
+      const coverUpload = cover ? { mimeType: cover.mimeType, data: cover.dataUrl.split(',')[1] } : cover;
+      if (trip) {
+        const changes = Object.fromEntries(Object.entries(fields).filter(([field, value]) => trip[field] !== value));
+        if (draft.country !== trip.countryCode || draft.city !== trip.city || region !== trip.region) {
+          Object.assign(changes, destinationFields);
+        }
+        if (coverUpload !== undefined) changes.cover = coverUpload;
+        if (Object.keys(changes).length) await updateTrip(trip.id, changes, controller.signal);
+      } else {
+        await createTrip({ ...fields, ...destinationFields, cover: coverUpload }, controller.signal);
+      }
+      if (!controller.signal.aborted) navigate(backTo, { replace: true });
     } catch (error) {
       if (!controller.signal.aborted) {
         setSaveError(Object.values(error.details ?? {}).flat()[0] ?? error.message);
@@ -242,11 +293,13 @@ export default function CreateTripPage() {
         <TripsIntro />
         <div className="create-trip-layout">
           <form className="create-trip-form" aria-labelledby="create-trip-heading" aria-busy={saving} onSubmit={submitTrip} noValidate>
-            <p className="trip-eyebrow">New adventure</p>
-            <h2 id="create-trip-heading">Create a trip</h2>
-            <p className="create-trip-description">Every great trip starts with a few details.</p>
+            <p className="trip-eyebrow">{trip ? 'Trip details' : 'New adventure'}</p>
+            <h2 id="create-trip-heading">{trip ? 'Edit trip' : 'Create a trip'}</h2>
+            {!trip && <p className="create-trip-description">Every great trip starts with a few details.</p>}
 
             <div className="create-trip-fields">
+              <TripCoverField trip={trip} cover={cover} onChange={setCover} reading={readingCover}
+                onReading={setReadingCover} saving={saving} />
               <TripField
                 name="name"
                 label="Trip name"
@@ -263,23 +316,21 @@ export default function CreateTripPage() {
                     name="country" label="Country" placeholder="Select a country"
                     value={draft.country} error={submitted && errors.country} onChange={updateField}
                   >
-                    {countries.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+                    {countryOptions.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
                   </LocationField>
                   <LocationField
                     name="region" label="Province / region" placeholder="Select a province or region"
                     value={draft.region} disabled={!regions.length} error={submitted && errors.region}
                     onChange={updateField}
                   >
-                    {regions.map(({ name }) => (
-                      <option key={name ?? unlistedRegion}>{name ?? unlistedRegion}</option>
-                    ))}
+                    {regions.map(({ name }) => <option key={name}>{name}</option>)}
                   </LocationField>
                   <LocationField
                     name="city" label="City" placeholder="Select a city"
                     value={draft.city} disabled={!selectedRegion} error={submitted && errors.city}
                     onChange={updateField}
                   >
-                    {selectedRegion?.cities.map((city) => <option key={city}>{city}</option>)}
+                    {cityOptions.map((city) => <option key={city}>{city}</option>)}
                   </LocationField>
                 </div>
                 {draft.country && !countryData && <p className="create-trip-location-note" role="status">Loading regions…</p>}
@@ -291,7 +342,7 @@ export default function CreateTripPage() {
               <div className="create-trip-date-fields">
                 <TripField
                   name="startDate" label="Start date" type="date" lang="en"
-                  dateHint="Select start date" value={draft.startDate} min={today} max={latestStart}
+                  dateHint="Select start date" value={draft.startDate} min={trip ? '0001-01-01' : today} max={latestStart}
                   error={(submitted || draft.startDate) && errors.startDate} onChange={updateField}
                 />
                 <TripField
@@ -311,11 +362,11 @@ export default function CreateTripPage() {
 
             {saveError && <p className="create-trip-error" role="alert">{saveError}</p>}
             <div className="create-trip-footer">
-              <p>All fields are required.</p>
+              <p>Trip details are required.</p>
               <div className="create-trip-actions">
-                <Link to={paths.trips()} className="create-trip-cancel">Cancel</Link>
-                <button type="submit" className="trip-action create-trip-submit" disabled={saving}>
-                  {saving ? 'Saving…' : 'Create trip'}
+                <Link to={backTo} className="create-trip-cancel">Cancel</Link>
+                <button type="submit" className="trip-action create-trip-submit" disabled={saving || readingCover}>
+                  {saving ? 'Saving…' : trip ? 'Save changes' : 'Create trip'}
                 </button>
               </div>
             </div>

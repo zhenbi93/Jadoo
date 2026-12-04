@@ -59,6 +59,98 @@
   text-decoration: underline;
 }
 
+.create-trip-cover {
+  min-width: 0;
+}
+
+.create-trip-cover legend span {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.create-trip-cover-content {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.create-trip-cover-content img {
+  display: block;
+  width: 100%;
+  height: clamp(126px, 19vw, 184px);
+  object-fit: cover;
+  background: var(--background);
+}
+
+.create-trip-cover-content img.trip-default-cover {
+  object-fit: contain;
+  background: black;
+}
+
+.create-trip-cover-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+}
+
+.create-trip-cover-caption {
+  min-width: 0;
+}
+
+.create-trip-cover-caption .create-trip-location-note {
+  margin-top: 3px;
+}
+
+.create-trip-cover-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.create-trip-cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.create-trip-cover-button {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.create-trip-cover-button:hover {
+  background: var(--background);
+}
+
+.create-trip-cover-actions input:focus-visible + label {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+
+.create-trip-cover-actions input:disabled + label {
+  opacity: .6;
+  cursor: wait;
+}
+
+.create-trip-cover-reset {
+  min-height: 38px;
+  color: var(--rust);
+  font-size: 12px;
+}
+
 .create-trip-field label {
   display: block;
   margin-bottom: 7px;

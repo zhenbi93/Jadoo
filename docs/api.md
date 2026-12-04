@@ -128,12 +128,14 @@ Returned in trip lists.
   "totalDays": 5,
   "status": "in_progress",
   "dayNumber": 2,
-  "coverPhotoUrl": "/api/photos/9c1e…/file"
+  "coverPhotoUrl": "/api/photos/9c1e…/file",
+  "customCoverUrl": null
 }
 ```
 
 - `destination` is `"<city>, <countryName>"`.
 - `coverPhotoUrl` is the first photo of the earliest visited event, or `null` when the trip has no photos. The web app shows its own placeholder image when it is `null`.
+- `customCoverUrl` is the owner-only URL of the uploaded trip cover, or `null`. The web app gives a custom cover priority over the automatic cover.
 
 ### Trip
 
@@ -333,6 +335,7 @@ Screen 03 "Create a trip".
 | `startDate` | date |
 | `endDate` | date, later than `startDate` |
 | `currency` | optional ISO 4217 code, default `EUR` |
+| `cover` | optional `{ mimeType, data }`, with base64-encoded JPEG, PNG, or WebP bytes up to 5 MB |
 
 The rule that the start date must be today or later is checked in the UI only, because the server does not know the user's time zone.
 
@@ -345,6 +348,8 @@ Response `200 { "trip": Trip }`. Use the optional `today` query parameter so tha
 ### `PATCH /trips/:tripId`
 
 Edit the trip, including "Edit travel dates". Accepts any subset of the `POST /trips` fields except `currency`. The resulting date range must still be valid.
+
+Send a new `cover` object to replace the current custom cover, or `cover: null` to remove it. Omit `cover` to keep the existing choice.
 
 When the date range changes:
 - Extending the trip keeps every event on its date.
@@ -360,7 +365,11 @@ Response `200`:
 
 ### `DELETE /trips/:tripId`
 
-Deletes the trip and everything in it (events, visits, expense items, photos, routes). Response `204`.
+Deletes the trip and everything in it (events, visits, expense items, photos, routes, and its cover). Response `204`.
+
+### `GET /trips/:tripId/cover`
+
+Returns the uploaded cover bytes to the trip owner. Returns `404` when the trip is unavailable to that account or has no uploaded cover.
 
 ## Events
 

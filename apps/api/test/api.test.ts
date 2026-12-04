@@ -1,6 +1,7 @@
 // Integration tests against the test database (DATABASE_URL_TEST), using the demo seed data.
 import './setup.js';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, describe, test } from 'node:test';
 import request from 'supertest';
 import { DEMO_IDS, DEMO_USER, seedDemoData } from '../prisma/seed.js';
@@ -109,6 +110,126 @@ describe('ownership', () => {
 });
 
 describe('trip, memories, expenses, events, and photos', () => {
+  test('creates, replaces and removes a private trip cover', async () => {
+    const owner = await loggedIn();
+    const other = await loggedIn(OTHER_EMAIL, 'password-123');
+    const photo = await readFile(new URL('../prisma/seed-photos/colosseum.jpg', import.meta.url));
+    const replacement = await readFile(new URL('../prisma/seed-photos/gelato.jpg', import.meta.url));
+    const cover = { mimeType: 'image/jpeg', data: photo.toString('base64') };
+    const draft = {
+      name: 'Trip with a cover', city: 'Rome', countryCode: 'IT', countryName: 'Italy',
+      startDate: '2027-06-12', endDate: '2027-06-16',
+    };
+    await owner.post('/api/trips').send({ ...draft, cover: { ...cover, data: 'aGVsbG8=' } }).expect(400);
+    const { body: created } = await owner.post('/api/trips').send({ ...draft, cover }).expect(201);
+    const url = `/api/trips/${created.trip.id}`;
+    try {
+      assert.match(created.trip.customCoverUrl, new RegExp(`^${url}/cover\\?v=`));
+      const image = await owner.get(created.trip.customCoverUrl).buffer(true).expect(200);
+      assert.equal(image.headers['content-type'], 'image/jpeg');
+      assert.equal(image.headers['cache-control'], 'private, no-store');
+      assert.deepEqual(image.body, photo);
+      await request(app).get(created.trip.customCoverUrl).expect(401);
+      await other.get(created.trip.customCoverUrl).expect(404);
+
+      await owner.patch(url).send({ cover: { ...cover, mimeType: 'image/png' } }).expect(400);
+      const { body: edited } = await owner.patch(url).send({
+        cover: { mimeType: 'image/jpeg', data: replacement.toString('base64') },
+      }).expect(200);
+      const updated = await owner.get(edited.trip.customCoverUrl).buffer(true).expect(200);
+      assert.deepEqual(updated.body, replacement);
+      const { body: list } = await owner.get('/api/trips').expect(200);
+      assert.equal(list.trips.find((trip: { id: string }) => trip.id === created.trip.id).customCoverUrl, edited.trip.customCoverUrl);
+
+      const { body: removed } = await owner.patch(url).send({ cover: null }).expect(200);
+      assert.equal(removed.trip.customCoverUrl, null);
+      await owner.get(edited.trip.customCoverUrl).expect(404);
+      await owner.patch(url).send({ cover }).expect(200);
+      await owner.delete(url).expect(204);
+      assert.equal(await prisma.tripCover.count({ where: { tripId: created.trip.id } }), 0);
+    } finally {
+      await prisma.trip.deleteMany({ where: { id: created.trip.id } });
+    }
+  });
+
+  test('edits the owner’s trip and deletes its related records only after an authorized request', async () => {
+    const owner = await loggedIn();
+    const { body: created } = await owner.post('/api/trips').send({
+      name: 'Trip to edit', city: 'Rome', countryCode: 'IT', countryName: 'Italy',
+      startDate: '2027-06-12', endDate: '2027-06-16',
+    }).expect(201);
+    const tripId = created.trip.id;
+    const url = `/api/trips/${tripId}`;
+    const eventFields = {
+      tripId, name: 'Museum', category: 'SIGHTSEEING' as const,
+      address: 'Museum, Rome', lat: 41.89, lng: 12.48,
+    };
+    let otherId: string | undefined;
+    try {
+      const other = request.agent(app);
+      const registration = await other.post('/api/auth/register').send({
+        name: 'Other Editor', email: 'other.editor@example.com', password: 'password-123',
+      }).expect(201);
+      otherId = registration.body.user.id;
+      await request(app).patch(url).send({ name: 'Changed' }).expect(401);
+      await request(app).delete(url).expect(401);
+      await other.patch(url).send({ name: 'Changed' }).expect(404);
+      await other.delete(url).expect(404);
+
+      const oldDate = new Date('2027-06-13');
+      const insideDate = new Date('2027-06-15');
+      const outside = await prisma.event.create({
+        data: {
+          ...eventFields, plannedDate: oldDate, sortOrder: 0,
+          visit: {
+            create: {
+              status: 'VISITED', visitDate: oldDate, reflection: 'My journal entry',
+              expenseItems: { create: { label: 'Ticket', unitAmountCents: 900, sortOrder: 0 } },
+            },
+          },
+          photos: {
+            create: { data: Uint8Array.of(1), mimeType: 'image/jpeg', byteSize: 1, sortOrder: 0 },
+          },
+        },
+        include: { visit: { include: { expenseItems: true } }, photos: true },
+      });
+      const inside = await prisma.event.create({ data: { ...eventFields, plannedDate: insideDate, sortOrder: 0 } });
+      await prisma.event.create({ data: { ...eventFields, sortOrder: 3 } });
+      const routeFields = {
+        tripId, travelMode: 'WALKING' as const, distanceMeters: 1, durationSeconds: 1,
+        encodedPolyline: '', computedAt: oldDate,
+      };
+      await prisma.dayRoute.create({
+        data: { ...routeFields, date: oldDate, stopEventIds: [outside.id] },
+      });
+      const retainedRoute = await prisma.dayRoute.create({
+        data: { ...routeFields, date: insideDate, stopEventIds: [inside.id] },
+      });
+      await owner.patch(url).send({ endDate: '2027-06-11' }).expect(400);
+      const { body } = await owner.patch(url).send({ name: 'Edited trip', startDate: '2027-06-14' }).expect(200);
+      assert.equal(body.trip.name, 'Edited trip');
+      assert.equal(body.trip.startDate, '2027-06-14');
+      assert.equal(body.movedToUnscheduled, 1);
+      const saved = await prisma.event.findUniqueOrThrow({ where: { id: outside.id }, include: { visit: true } });
+      assert.equal(saved.plannedDate, null);
+      assert.equal(saved.sortOrder, 4);
+      assert.deepEqual(saved.visit?.visitDate, oldDate);
+      assert.deepEqual(await prisma.dayRoute.findMany({ where: { tripId }, select: { id: true } }), [{ id: retainedRoute.id }]);
+
+      await owner.delete(url).expect(204);
+      await owner.get(url).expect(404);
+      await owner.get(`/api/trips/${DEMO_IDS.rome}`).expect(200);
+      assert.equal(await prisma.event.count({ where: { tripId } }), 0);
+      assert.equal(await prisma.visit.count({ where: { id: outside.visit!.id } }), 0);
+      assert.equal(await prisma.expenseItem.count({ where: { id: outside.visit!.expenseItems[0].id } }), 0);
+      assert.equal(await prisma.photo.count({ where: { id: outside.photos[0].id } }), 0);
+      assert.equal(await prisma.dayRoute.count({ where: { tripId } }), 0);
+    } finally {
+      await prisma.trip.deleteMany({ where: { id: tripId } });
+      if (otherId) await prisma.user.deleteMany({ where: { id: otherId } });
+    }
+  });
+
   test('lists the signed-in user’s trips with filters, counts, and the current trip', async () => {
     await request(app).get('/api/trips').expect(401);
     const agent = await loggedIn();

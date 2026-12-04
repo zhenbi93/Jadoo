@@ -6,6 +6,8 @@ const trip = (tripId) => `/trips/${encodeURIComponent(tripId)}`;
 export const getTrips = ({ filter, today }, signal) => request(withQuery('/trips', { filter, today }), { signal });
 
 export const createTrip = (body, signal) => request('/trips', { method: 'POST', body, signal });
+export const updateTrip = (id, body, signal) => request(trip(id), { method: 'PATCH', body, signal });
+export const deleteTrip = (id) => request(trip(id), { method: 'DELETE' });
 
 /**
  * @param {{ today?: string }} [options] The viewer's local date, so status and dayNumber are correct.

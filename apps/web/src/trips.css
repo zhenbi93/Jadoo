@@ -39,6 +39,36 @@
   padding-block: 45px 64px;
 }
 
+.trip-list-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-top: 24px;
+  padding: 36px 20px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: white;
+  text-align: center;
+}
+
+.trip-list-empty h3 {
+  font-size: 22px;
+}
+
+.trip-list-empty p {
+  color: var(--muted);
+}
+
+.trip-list-empty .trip-action {
+  margin-top: 8px;
+}
+
+.trip-list-empty-link {
+  color: var(--rust);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .trip-intro,
 .trip-featured,
 .trip-list-heading,
@@ -199,6 +229,7 @@
 }
 
 .trip-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -206,6 +237,129 @@
   border: 1px solid var(--border);
   border-radius: 15px;
   background: white;
+}
+
+.trip-card-actions {
+  position: absolute;
+  inset: 12px 12px auto auto;
+  z-index: 1;
+}
+
+.trip-card-actions-toggle {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: white;
+  color: var(--navy);
+  box-shadow: 0 2px 8px rgb(19 39 72 / 14%);
+}
+
+.trip-card-actions-toggle span {
+  letter-spacing: 1px;
+}
+
+.trip-card-actions-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  min-width: 156px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 6px 18px rgb(19 39 72 / 18%);
+}
+
+.trip-card-actions-menu :is(a, button) {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.trip-card-actions-menu :is(a, button):hover {
+  background: var(--background);
+}
+
+.trip-card-actions-menu :is(a, button):focus-visible {
+  outline-offset: -3px;
+}
+
+.trip-card-actions-menu button {
+  border-top: 1px solid var(--border);
+  color: #9b2929;
+}
+
+.trip-card-actions-menu svg {
+  width: 16px;
+  height: 16px;
+}
+
+.trip-delete-dialog {
+  width: min(460px, calc(100% - 32px));
+  margin: auto;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: white;
+  color: var(--navy);
+  box-shadow: 0 12px 40px rgb(19 39 72 / 22%);
+  overflow-wrap: anywhere;
+}
+
+.trip-delete-dialog::backdrop {
+  background: rgb(19 39 72 / 55%);
+}
+
+.trip-delete-dialog h2 {
+  margin-bottom: 10px;
+  font-size: 27px;
+}
+
+.trip-delete-dialog p {
+  color: var(--muted);
+}
+
+.trip-delete-dialog .trip-delete-error {
+  margin-top: 12px;
+  color: #9b2929;
+}
+
+.trip-delete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.trip-delete-actions button {
+  min-height: 42px;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.trip-delete-actions .trip-delete-confirm {
+  border-color: #9b2929;
+  background: #9b2929;
+  color: white;
+}
+
+.trip-delete-actions button:disabled {
+  opacity: .6;
+  cursor: wait;
 }
 
 .trip-card img {

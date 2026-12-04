@@ -25,7 +25,9 @@ export const toUser = (user: User) => ({
   createdAt: user.createdAt.toISOString(),
 });
 
-export function toTripSummary(trip: Trip, { today, coverPhotoId }: { today: string; coverPhotoId?: string }) {
+type TripWithCover = Trip & { cover: { updatedAt: Date } | null };
+
+export function toTripSummary(trip: TripWithCover, { today, coverPhotoId }: { today: string; coverPhotoId?: string }) {
   const startDate = toDateString(trip.startDate);
   const endDate = toDateString(trip.endDate);
   const status = tripStatus(startDate, endDate, today);
@@ -44,10 +46,11 @@ export function toTripSummary(trip: Trip, { today, coverPhotoId }: { today: stri
     status,
     dayNumber: status === 'in_progress' ? daysBetween(startDate, today) + 1 : null,
     coverPhotoUrl: coverPhotoId ? photoFileUrl(coverPhotoId) : null,
+    customCoverUrl: trip.cover ? `/api/trips/${trip.id}/cover?v=${trip.cover.updatedAt.getTime()}` : null,
   };
 }
 
-export function toTrip(trip: Trip, options: Parameters<typeof toTripSummary>[1]) {
+export function toTrip(trip: TripWithCover, options: Parameters<typeof toTripSummary>[1]) {
   return {
     ...toTripSummary(trip, options),
     lat: trip.lat,
