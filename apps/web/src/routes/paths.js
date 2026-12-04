@@ -40,16 +40,16 @@ export const paths = {
   /** @param {'explore' | 'itinerary' | 'journal' | 'memories' | 'expenses'} tab */
   tripTab: (tripId, tab) => `${tripPath(tripId)}/${tab}`,
 
-  /** @param {{ event?: string }} [options] Selected map pin. */
-  explore: (tripId, { event } = {}) => withQuery(`${tripPath(tripId)}/explore`, { event }),
+  /** @param {{ event?: string, date?: string }} [options] Selected event and new-event date context. */
+  explore: (tripId, { event, date } = {}) => withQuery(`${tripPath(tripId)}/explore`, { event, date }),
 
   /**
    * @param {string} [date] "YYYY-MM-DD" or "unscheduled". Omit to let the page pick a day.
-   * @param {{ mode?: 'driving' | 'walking' | 'cycling' }} [options] Driving is the default.
+   * @param {{ mode?: 'driving' | 'walking' | 'cycling', event?: string }} [options] Driving is the default.
    */
-  itinerary: (tripId, date, { mode } = {}) => withQuery(
+  itinerary: (tripId, date, { mode, event } = {}) => withQuery(
     date ? `${tripPath(tripId)}/itinerary/${segment(date)}` : `${tripPath(tripId)}/itinerary`,
-    { mode: mode === 'driving' ? undefined : mode },
+    { mode: mode === 'driving' ? undefined : mode, event },
   ),
 
   /**

@@ -5,7 +5,7 @@ import { notFound } from './errors.js';
 import { photoMetaSelect } from './serialize.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID_PATTERN.test(value);
+export const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID_PATTERN.test(value);
 
 export async function getOwnedTrip(userId: string, tripId: unknown) {
   const trip = isUuid(tripId) && await prisma.trip.findFirst({ where: { id: tripId, userId } });

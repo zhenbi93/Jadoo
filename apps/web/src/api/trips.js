@@ -9,6 +9,9 @@ const trip = (tripId) => `/trips/${encodeURIComponent(tripId)}`;
  */
 export const getTrip = (tripId, { today } = {}, signal) => request(withQuery(trip(tripId), { today }), { signal });
 
+export const updateTrip = (tripId, body, { today } = {}) => request(withQuery(trip(tripId), { today }), { method: 'PATCH', body });
+export const getDays = (tripId, { mode = 'driving' } = {}, signal) => request(withQuery(`${trip(tripId)}/days`, { mode }), { signal });
+
 /**
  * Memory board (docs/api.md, Memories).
  * @param {{ date?: string }} [options] "YYYY-MM-DD", or "all" (default) for the whole trip.

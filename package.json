@@ -12,13 +12,20 @@
     "setup": "node scripts/setup.mjs",
     "dev": "concurrently --kill-others --names api,web \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "npm run dev -w @travel-notebook/api",
+    "dev:plain": "concurrently --kill-others --names api,web \"npm run dev:plain -w @travel-notebook/api\" \"npm run dev:web\"",
     "dev:web": "npm run dev -w @travel-notebook/web",
     "build": "npm run build --workspaces",
     "db:migrate": "npm run db:migrate -w @travel-notebook/api",
     "db:seed": "npm run db:seed -w @travel-notebook/api",
-    "test": "npm test -w @travel-notebook/api"
+    "db:local": "node scripts/local-db.mjs start",
+    "db:local:status": "node scripts/local-db.mjs status",
+    "db:local:stop": "node scripts/local-db.mjs stop",
+    "check:google": "node scripts/check-google.mjs routes",
+    "check:google:browser": "node scripts/check-google.mjs browser",
+    "test": "npm run test --workspaces --if-present"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "concurrently": "^9.2.1",
+    "embedded-postgres": "17.12.0-beta.19"
   }
 }

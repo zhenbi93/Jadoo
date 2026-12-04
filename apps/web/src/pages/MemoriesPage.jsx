@@ -18,10 +18,10 @@ export default function MemoriesPage() {
 
   const request = useApiData(
     (signal) => (validDate ? getMemories(tripId, { date }, signal) : Promise.resolve(null)),
-    [tripId, date],
+    [tripId, date, trip.updatedAt],
   );
   const { status, error } = request;
-  // While switching to an invalid date, the hook still holds the previous date's data for a moment.
+  // Invalid date links do not load or display another date's memories.
   const data = validDate ? request.data : null;
   const memories = data?.memories ?? [];
   const selected = memories.find((memory) => memory.eventId === searchParams.get('event')) ?? memories[0];
