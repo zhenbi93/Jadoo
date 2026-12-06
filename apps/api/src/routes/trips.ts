@@ -23,8 +23,8 @@ const tripFields = z.object({
   region: z.string().trim().min(1).nullish(),
   countryCode: z.string().regex(/^[A-Z]{2}$/),
   countryName: z.string().trim().min(1).max(200),
-  lat: z.number().min(-90).max(90).optional(),
-  lng: z.number().min(-180).max(180).optional(),
+  lat: z.number().min(-90).max(90).nullish(),
+  lng: z.number().min(-180).max(180).nullish(),
   startDate: tripDate,
   endDate: tripDate,
   currency: z.string().regex(/^[A-Z]{3}$/).optional(),
@@ -138,6 +138,7 @@ tripsRouter.get('/trips/:tripId/cover', requireAuth, async (request, response) =
 
 tripsRouter.patch('/trips/:tripId', requireAuth, tripJson, async (request, response) => {
   const changes = updateTripBody.parse(request.body);
+  const { today = todayUtc() } = todayQuery.parse(request.query);
   let result;
   try {
     result = await prisma.$transaction(async (tx) => {
@@ -204,7 +205,7 @@ tripsRouter.patch('/trips/:tripId', requireAuth, tripJson, async (request, respo
   }
   const { trip, movedToUnscheduled } = result;
   response.json({
-    trip: toTrip(trip, { today: todayUtc(), coverPhotoId: await findCoverPhotoId(trip.id) }),
+    trip: toTrip(trip, { today, coverPhotoId: await findCoverPhotoId(trip.id) }),
     movedToUnscheduled,
   });
 });

@@ -43,10 +43,10 @@ export default function ExpensesPage() {
 
   const request = useApiData(
     (signal) => (validDate ? getExpenses(tripId, { date }, signal) : Promise.resolve(null)),
-    [tripId, date],
+    [tripId, date, trip.updatedAt],
   );
   const { status, error } = request;
-  // While switching to an invalid date, the hook still holds the previous date's data for a moment.
+  // Invalid date links do not load or display another date's expenses.
   const data = validDate ? request.data : null;
   const currency = data?.currency ?? trip.currency;
   const scopeLabel = date === 'all' || !validDate

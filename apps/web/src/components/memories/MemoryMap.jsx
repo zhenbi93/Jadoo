@@ -1,4 +1,5 @@
 import { AdvancedMarker, APIProvider, Map, useMap } from '@vis.gl/react-google-maps';
+import { googleMapsLocale } from '../../lib/googleMaps.js';
 import { useEffect, useMemo, useState } from 'react';
 import { connectorLine, layoutCards } from './cardLayout.js';
 import MemoryCard, { MemoryMarker, MemoryPin } from './MemoryCard.jsx';
@@ -157,7 +158,7 @@ export default function MemoryMap({ memories, selectedId, onSelect, center }) {
 
   return (
     <div className="relative h-[550px] overflow-hidden rounded-[18px] bg-mist">
-      <APIProvider apiKey={apiKey}>
+      <APIProvider apiKey={apiKey} {...googleMapsLocale}>
         <Map
           mapId={mapId}
           defaultCenter={center}

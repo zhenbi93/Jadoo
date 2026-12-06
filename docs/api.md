@@ -4,6 +4,11 @@ This document is the contract between `apps/web` and `apps/api`. The data model 
 
 Google Maps display and place search run in the browser. The API only calls Google for routes, because that call needs a server-side key.
 
+Implemented: authentication, trip details and updates, planned-event CRUD,
+day summaries and ordering, cached-route reads and explicit route calculation,
+memories, expenses, event details, and photo reads. Trip list/create/delete,
+Journal writes, and photo writes below are planned contracts for other features.
+
 ## Contents
 
 - [Conventions](#conventions)
@@ -62,6 +67,7 @@ Every error response has this shape:
 | 413 | `FILE_TOO_LARGE` | An uploaded photo is larger than 10 MB. |
 | 413 | `PAYLOAD_TOO_LARGE` | A JSON body is larger than 100 KB. |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | An uploaded file is not JPEG, PNG, or WebP, or the body encoding is not supported. |
+| 409 | `ROUTE_CHANGED` | Stops changed during calculation, or a newer route was saved. Retry from the current plan. |
 | 422 | `INSUFFICIENT_STOPS` | A route needs at least 2 stops. |
 | 422 | `TOO_MANY_STOPS` | A route can have at most 27 stops (Google limit: origin, destination, and 25 intermediates). |
 | 422 | `NO_ROUTE` | Google found no route for this travel mode. |
@@ -164,6 +170,9 @@ A `TripSummary` plus these fields:
 ```
 
 - `name` and `googlePlaceId` are `null` for a pin the user dropped on the map ("Choose the location yourself").
+- A manual pin still needs coordinates and a nonempty address description. A
+  coordinate description is valid; reverse geocoding is not required.
+- `Event.name` is the user's label and stays separate from `Place.name`.
 
 ### Event
 
@@ -351,6 +360,9 @@ Edit the trip, including "Edit travel dates". Accepts any subset of the `POST /t
 
 Send a new `cover` object to replace the current custom cover, or `cover: null` to remove it. Omit `cover` to keep the existing choice.
 
+Like the trip GET, this endpoint accepts optional `?today=YYYY-MM-DD` for the
+returned trip status. Nullable `region`, `lat` and `lng` can be cleared with null.
+
 When the date range changes:
 - Extending the trip keeps every event on its date.
 - Planned events whose `plannedDate` falls outside the new range become unscheduled. They are added to the end of the unscheduled list.
@@ -372,6 +384,12 @@ Deletes the trip and everything in it (events, visits, expense items, photos, ro
 Returns the uploaded cover bytes to the trip owner. Returns `404` when the trip is unavailable to that account or has no uploaded cover.
 
 ## Events
+
+Planning writes serialize on the parent Trip row inside a transaction. Event
+creation, editing, deletion, reordering, travel-date updates, and route snapshots
+share this lock, so concurrent requests preserve list order and date boundaries.
+Planned and unplanned origins stay separate: only `origin=planned` with a null
+`plannedDate` belongs to the unscheduled planning list.
 
 An event is a saved place in a trip. Planned events come from Explore (screen 04). Unplanned events come from Journal "Add visit" (see [`POST /trips/:tripId/visits`](#post-tripstripidvisits)).
 
@@ -412,6 +430,11 @@ Full event for the event and gallery page (screen 07-1) and the Journal detail p
 
 Edit the plan, or move an event to another day ("Move this event"). Accepts any subset of the `POST` fields.
 
+Only planned-origin events can be edited here. An unplanned visit returns
+`409 UNPLANNED_EVENT` and is edited through Journal. Plan edits preserve the
+Visit, expense items and photos. When `place` is provided, send a complete Place
+with address and coordinates. Unknown body fields, including Visit fields, are rejected.
+
 If `plannedDate` changes, the event goes to the end of the target day. The remaining events on the old day keep their relative order.
 
 Response `200 { "event": Event }`.
@@ -439,6 +462,10 @@ Response `200 { "events": [Event] }`, in the new order.
 ## Itinerary and routes
 
 Routes support three travel modes: `driving`, `walking`, and `cycling`. Each mode is cached separately for each day.
+
+The current UI offers `driving` only. Walking and cycling remain available in the
+API contract and schema for future UI extensions. Stop order is set by the user;
+route calculation does not optimize it or add stop durations to driving time.
 
 ### `GET /trips/:tripId/days`
 
@@ -481,6 +508,10 @@ Response `200`:
 
 `route` is `null` when `status` is `none` or `insufficient_stops`. When `status` is `stale`, `route` is the last computed route; the UI shows it with an "Update route" button.
 
+Freshness compares ordered stop IDs and event update timestamps with the cached
+route. This conservative rule can mark a route stale after a note edit as well as
+a location or ordering change. Loading the page never recalculates the route.
+
 ### `POST /trips/:tripId/days/:date/route`
 
 Calculates or recalculates the route through the day's stops in their current order.
@@ -494,11 +525,15 @@ Body:
 The server calls Google Routes `computeRoutes`:
 - The first stop is the origin, the last stop is the destination, and the stops in between are intermediates.
 - `travelMode` is `DRIVE`, `WALK`, or `BICYCLE`.
-- The result replaces the cache for that day and mode.
+- Driving uses `TRAFFIC_UNAWARE`: average conditions, not live traffic or a future departure estimate.
+- The result replaces the cache for that day and mode only after the stop snapshot is checked again. Google is called outside the short database transaction.
+- A changed order/location/update timestamp or a newer saved computation causes `409 ROUTE_CHANGED`; the previous cache stays unchanged. `computedAt` is the request snapshot time, so freshness remains conservative.
+- GET never calls Google; only explicit POST can compute a route. Unscheduled lists have no route endpoint.
 
 Response `200 { "mode": "cycling", "status": "up_to_date", "route": Route }`.
 
 Errors:
+- `409 ROUTE_CHANGED`
 - `422 INSUFFICIENT_STOPS`
 - `422 TOO_MANY_STOPS`
 - `422 NO_ROUTE` (for example, cycling is not available in the area)
