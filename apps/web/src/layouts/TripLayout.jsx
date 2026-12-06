@@ -41,11 +41,13 @@ export default function TripLayout() {
                 className={({ isActive }) => `relative shrink-0 pr-7 pb-[17px] text-sm md:w-[151px] md:pr-0 ${isActive ? 'text-rust' : 'text-muted'}`}
               >
                 {({ isActive }) => (
-                  <>
+                  <span className="relative inline-block">
                     {label}
-                    {isActive && <span className="absolute bottom-[-1px] left-0 h-[3px] w-[106px] rounded-[1px] bg-brand" />}
-                  </>
+                      {isActive && (
+                  <span className="absolute left-0 right-0 bottom-[-17px] h-[3px] rounded-full bg-brand" />
                 )}
+              </span>
+            )}
               </NavLink>
             ))}
           </nav>
