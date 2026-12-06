@@ -6,9 +6,9 @@ Jadoo is a personal travel notebook. You plan a trip on a map, arrange it day by
 
 | Screen (Figma) | Page | Status |
 |---|---|---|
-| 01 Welcome back | `/login` | Working form; the Figma design is not applied yet |
-| 02 Create account | `/register` | Placeholder |
-| 03 My trips | `/trips`, `/trips/new`, `/trips/:tripId/edit` | Lists, creates, edits, and deletes trips for the signed-in account |
+| 01 Welcome back | `/login` | Done |
+| 02 Create account | `/register` | Done |
+| 03 My trips | `/trips`, `/trips/new` | Placeholder |
 | 04 Explore | `/trips/:tripId/explore` | Placeholder |
 | 05 Daily itinerary | `/trips/:tripId/itinerary` | Placeholder |
 | 06 Travel journal | `/trips/:tripId/journal` | Placeholder |

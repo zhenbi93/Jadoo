@@ -38,6 +38,13 @@ export const useAuth = create((set, get) => ({
     set({ status: 'authenticated', user, error: null });
   },
 
+  /** Creates an account; the server starts a session for it right away. */
+  async register(name, email, password) {
+    const { user } = await authApi.register({ name, email, password });
+    sessionVersion += 1;
+    set({ status: 'authenticated', user, error: null });
+  },
+
   async logout() {
     sessionVersion += 1;
     try {

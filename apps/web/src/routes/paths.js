@@ -28,7 +28,8 @@ export const paths = {
   home: () => '/',
   /** @param {{ next?: string }} [options] Where to go after logging in. */
   login: ({ next } = {}) => withQuery('/login', { next: safeNextPath(next) }),
-  register: () => '/register',
+  /** @param {{ next?: string }} [options] Where to go after creating the account. */
+  register: ({ next } = {}) => withQuery('/register', { next: safeNextPath(next) }),
   status: () => '/status',
 
   /** @param {{ filter?: 'all' | 'upcoming' | 'past' }} [options] */
