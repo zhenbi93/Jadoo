@@ -9,8 +9,8 @@ Jadoo is a personal travel notebook. You plan a trip on a map, arrange it day by
 | 01 Welcome back | `/login` | Done |
 | 02 Create account | `/register` | Done |
 | 03 My trips | `/trips`, `/trips/new` | Placeholder |
-| 04 Explore | `/trips/:tripId/explore` | Placeholder |
-| 05 Daily itinerary | `/trips/:tripId/itinerary` | Placeholder |
+| 04 Explore | `/trips/:tripId/explore` | Implemented: real map/search, manual pins, shared event editor and draft protection |
+| 05 Daily itinerary | `/trips/:tripId/itinerary` | Implemented: day/unscheduled lists, ordering, move dialogs and driving route |
 | 06 Travel journal | `/trips/:tripId/journal` | Placeholder |
 | 07 Memory board | `/trips/:tripId/memories` | Done |
 | 07-1 Event & gallery | `/trips/:tripId/events/:eventId` | Done |
@@ -18,7 +18,20 @@ Jadoo is a personal travel notebook. You plan a trip on a map, arrange it day by
 
 The navigation bar and the trip header follow the Figma design on every page. Placeholder pages show their URL values and their main links, so you can click through the whole app.
 
-The API implements authentication, trip management, memories, expenses, event details, and photo files. The other endpoints in [`docs/api.md`](docs/api.md) are designed but not implemented yet.
+The API implements authentication, trip management, planned-event CRUD,
+day summaries and ordering, journal, memories, expenses, event details, and photo files.
+The shared event form, planning detail/edit/move/delete dialogs, and trip-header
+travel-date editor call the real API. Explore uses Google Maps/Places; Itinerary
+saves stop order and calculates driving routes on demand with a persisted cache.
+The other endpoints in [`docs/api.md`](docs/api.md) are designed but not implemented yet.
+
+The planner supports the existing four categories, manual stop order, scheduled
+and unscheduled events, and driving routes. Additional categories, walking/cycling
+controls, automatic stop optimization, and a timed itinerary are future extensions.
+Planning edits preserve actual visits, photos, reflections, and spending.
+
+Design references: [04 Map event planner](https://www.figma.com/design/tFgt8snfmiLMgxVnarS7sQ/CS409_Prototype?node-id=2836-13928)
+and [05 Daily itinerary](https://www.figma.com/design/tFgt8snfmiLMgxVnarS7sQ/CS409_Prototype?node-id=2836-14577).
 
 ## Tech stack
 
@@ -30,7 +43,7 @@ The API implements authentication, trip management, memories, expenses, event de
 
 You need Node.js 24 and a running PostgreSQL server.
 
-1. Install dependencies and create `apps/api/.env`:
+1. Install dependencies and create the API and web environment files (existing values are preserved):
 
    ```sh
    nvm use
@@ -62,6 +75,32 @@ You need Node.js 24 and a running PostgreSQL server.
 
 6. Open [http://127.0.0.1:5173](http://127.0.0.1:5173) and log in with the demo account: `alex@example.com`, password `jadoo-demo-2027`.
 
+### Optional project-local PostgreSQL
+
+If PostgreSQL is not installed, `npm run db:local` starts PostgreSQL 17 from the
+pinned development dependency and creates the two databases named in
+`apps/api/.env`. Both URLs must use localhost, the same port/user/password, and
+different database names. Data persists in the Git-ignored `.local/postgres/`
+directory. This does not change the deployed database or Prisma schema.
+
+Keep that command running in a terminal. In another terminal, apply the existing
+migrations with `npm exec --workspace @travel-notebook/api -- prisma migrate deploy`,
+then run `npm run db:seed` on a fresh development database and `npm run dev`.
+The seed command resets the demo account; it is not needed on every startup.
+
+`npm run db:local:status` checks both database connections. Ctrl+C in the database
+terminal, or `npm run db:local:stop`, stops only the project-local cluster and
+retains its data. Starting again reuses the same cluster and databases.
+
+On a restricted macOS execution host, `initdb` may fail with `shmget: Operation
+not permitted`. Start `npm run db:local` from a normal local terminal in that
+case; directory write access alone does not grant System V shared-memory access.
+
+If the host restricts watcher IPC or native filesystem watches, use
+`JADOO_POLLING=1 npm run dev:plain`. The web app uses polling and the API runs
+without automatic restart; restart the command after changing API code. The
+normal `npm run dev` command remains available with automatic API reloads.
+
 The demo trip "A Roman holiday" matches the Figma prototype. Try its [memory board](http://127.0.0.1:5173/trips/0f9a2c44-1b3d-4e5f-8a6b-7c8d9e0f1a2b/memories?date=2027-06-13) and [expense overview](http://127.0.0.1:5173/trips/0f9a2c44-1b3d-4e5f-8a6b-7c8d9e0f1a2b/expenses?date=2027-06-13).
 
 To stop the servers, press Ctrl+C in the terminal that runs `npm run dev`.
@@ -83,14 +122,26 @@ The API and the web app each have their own environment file. The `.env.example`
 
 The memory board uses the Google Maps JavaScript API in the browser.
 
-1. In the [Google Cloud Console](https://console.cloud.google.com/), enable the **Maps JavaScript API** and create an API key. A [Maps Demo Key](https://developers.google.com/maps/documentation/javascript/demo-key) also works for development.
-2. Restrict the key to the websites that use it, for example `http://127.0.0.1:5173/*` and `http://localhost:5173/*`, and to the Maps JavaScript API.
+1. In the [Google Cloud Console](https://console.cloud.google.com/), enable **Maps JavaScript API** and **Places API (New)** for the planning search, and create a browser API key. A [Maps Demo Key](https://developers.google.com/maps/documentation/javascript/demo-key) can also be used for supported development features.
+2. Restrict the browser key to the websites that use it, for example `http://127.0.0.1:5173/*` and `http://localhost:5173/*`, and to Maps JavaScript API and Places API (New).
 3. Copy `apps/web/.env.example` to `apps/web/.env.local` and set `VITE_GOOGLE_MAPS_API_KEY`. Leave `VITE_GOOGLE_MAPS_MAP_ID` empty to use Google's `DEMO_MAP_ID` during development.
 4. Restart `npm run dev`.
 
 Without a key, the memory board still works and shows the memory cards as a grid instead of a map.
 
-`GOOGLE_MAPS_SERVER_KEY` in `apps/api/.env` is a separate key for the route calculation of screen 05, which is not implemented yet.
+Maps default to English (`en`, US region), and Places text search requests `en-US`. Both planner and memory maps share `apps/web/src/lib/googleMaps.js`. Fully reload the browser after changing SDK locale settings; existing saved event names are unchanged. Search still uses the trip location as its geographic bias.
+
+`GOOGLE_MAPS_SERVER_KEY` in `apps/api/.env` is a separate key for the route calculation of screen 05. Click **Update route** to compute; normal page reads reuse the cache without calling Google.
+Enable **Routes API** for that server key and restrict it to Routes API and the
+server's public egress IP. A website restriction is for the browser key, not this
+server-side request.
+
+`npm run check:google` makes one explicit driving-route request and checks for
+distance, duration and an encoded polyline. `npm run check:google:browser` serves
+a temporary diagnostic at `http://127.0.0.1:5173` that loads a real map and makes
+one Places search. Stop Vite before using that diagnostic, then stop the
+diagnostic before restarting Vite. These checks use Google services and their
+normal quotas/billing; no key is printed. They are not part of `npm test`.
 
 ## Commands
 
@@ -99,10 +150,14 @@ Run these from the repository root.
 | Command | What it does |
 |---|---|
 | `npm run dev` | Starts the API on port 3001 and the web app on port 5173 |
-| `npm run setup` | Creates `apps/api/.env` from the example if it does not exist |
+| `npm run setup` | Creates API `.env` and web `.env.local` from templates without replacing existing values |
+| `npm run db:local` | Starts optional project-local PostgreSQL; keeps data across restarts |
+| `npm run db:local:status` / `npm run db:local:stop` | Checks connections / stops the local cluster without deleting data |
+| `npm run dev:plain` | Runs the API without watcher IPC; supports `JADOO_POLLING=1` for web polling |
+| `npm run check:google` / `npm run check:google:browser` | Explicit Routes / browser Maps + Places smoke checks |
 | `npm run db:migrate` | Applies migrations; after editing `schema.prisma`, also creates a new migration |
 | `npm run db:seed` | Deletes and recreates the demo account and its trips, so it also resets the demo data |
-| `npm test` | Runs the API unit and integration tests. The integration tests migrate the `DATABASE_URL_TEST` database and reset its demo data |
+| `npm test` | Runs web unit/component tests and API regression tests sequentially. Real-API tests migrate `DATABASE_URL_TEST`; API fixtures reset its demo data |
 | `npm run build` | Builds both apps |
 
 The [status page](http://127.0.0.1:5173/status) checks that the web app can reach the API. You can also open the [health endpoint](http://127.0.0.1:3001/api/health) directly.
@@ -114,8 +169,8 @@ apps/
   api/
     prisma/       schema.prisma, migrations, seed.ts, and the demo photos
     src/
-      routes/     Express routes (auth, trips, events, photos)
-      services/   Memory and expense calculations
+      routes/     Express routes (auth, trips, events, photos, planner)
+      services/   Planning, route, memory and expense calculations
       lib/        Sessions, passwords, errors, ownership checks, JSON shapes
     test/         Unit and integration tests
   web/
@@ -126,9 +181,12 @@ apps/
       components/ Shared and page-specific components
       api/        Functions that call the API
       stores/     Logged-in user
+    test/         Frontend unit and real-API component workflows
 docs/
   api.md          REST API contract
   routes.md       Page URLs, navigation, and authentication
+  manual-regression.md      Planner manual acceptance steps
+  team-integration-report.md  Branch integration risks and shared contracts
 ```
 
 ## Troubleshooting
@@ -143,7 +201,9 @@ docs/
 
 - [`docs/api.md`](docs/api.md): REST API contract (endpoints, objects, error codes).
 - [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma): PostgreSQL data model.
-- [`docs/routes.md`](docs/routes.md): page URLs, navigation map, and authentication.
+- [`docs/routes.md`](docs/routes.md): page URLs, navigation, authentication, and the shared router entry.
+- [`docs/manual-regression.md`](docs/manual-regression.md): manual acceptance steps and expected results for the planner and itinerary.
+- [`docs/team-integration-report.md`](docs/team-integration-report.md): branch integration risks, shared data contracts, and cross-page acceptance flows.
 
 ## Destination data
 

@@ -272,7 +272,7 @@ function TripForm({ trip, backTo }) {
           Object.assign(changes, destinationFields);
         }
         if (coverUpload !== undefined) changes.cover = coverUpload;
-        if (Object.keys(changes).length) await updateTrip(trip.id, changes, controller.signal);
+        if (Object.keys(changes).length) await updateTrip(trip.id, changes, { signal: controller.signal });
       } else {
         await createTrip({ ...fields, ...destinationFields, cover: coverUpload }, controller.signal);
       }
