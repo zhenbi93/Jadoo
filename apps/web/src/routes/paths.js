@@ -35,6 +35,7 @@ export const paths = {
   /** @param {{ filter?: 'all' | 'upcoming' | 'past' }} [options] */
   trips: ({ filter } = {}) => withQuery('/trips', { filter: filter === 'all' ? undefined : filter }),
   newTrip: () => '/trips/new',
+  editTrip: (tripId, { filter } = {}) => withQuery(`${tripPath(tripId)}/edit`, { filter: filter === 'all' ? undefined : filter }),
 
   /** Opens a trip on its default tab. */
   trip: (tripId) => tripPath(tripId),

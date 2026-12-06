@@ -11,6 +11,7 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 | [`apps/web/src/routes/RequireAuth.jsx`](../apps/web/src/routes/RequireAuth.jsx) | Login check around every page that needs a logged-in user. |
 | [`apps/web/src/layouts/MainLayout.jsx`](../apps/web/src/layouts/MainLayout.jsx) | Site navigation bar (Jadoo., My trips or ← My trips, the user's name, Log out). |
 | [`apps/web/src/layouts/TripLayout.jsx`](../apps/web/src/layouts/TripLayout.jsx) | Trip header and the five trip tabs. It loads the trip and passes it to the tab pages through `useOutletContext()`. |
+| `apps/web/src/pages/*.jsx` | One file per page. Pages still in development use `Placeholder` to show the URL values and navigation links. |
 | `apps/web/src/pages/*.jsx` | One file per page. Login, Register, Memories, Event & gallery, and Expenses are implemented. The other pages still render `Placeholder`, which shows the URL values and the page's main links; replace it with the real page. |
 
 ## URL table
@@ -22,6 +23,7 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 | `/register` | `RegisterPage` | 02 | none | `?next=<path>` is kept when switching between login and register. |
 | `/trips` | `TripsPage` | 03 | Main | `?filter=upcoming\|past`. No filter means all trips. |
 | `/trips/new` | `CreateTripPage` | 03 create | Main | |
+| `/trips/:tripId/edit` | `EditTripPage` | 03 edit | Main | `?filter=upcoming\|past` keeps the previous filter on return. |
 | `/trips/:tripId` | — | — | Main + Trip | Redirects to `explore`. |
 | `/trips/:tripId/explore` | `ExplorePage` | 04 | Main + Trip | `?event=<eventId>` selects a map pin. |
 | `/trips/:tripId/itinerary` | `ItineraryPage` | 05 | Main + Trip | The page picks a default day. |
@@ -79,6 +81,8 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 | 08 Expenses | Date picker | `paths.expenses(tripId, { date })` |
 | 08 Expenses | Missing cost: Add cost in journal → | `paths.journal(tripId, date, { event })` |
 
+My trips loads trips for the signed-in account. After saving a new or edited trip, the form returns to My trips and loads the updated list. New trips use the Earth image as their default cover. The trip-card actions also open a confirmation before deleting the trip and its related records.
+
 The placeholder pages link to sample records from `demo` in `pages/Placeholder.jsx`. Those ids belong to the demo data from `npm run db:seed`, so the links open real records.
 
 ## Authentication
@@ -90,6 +94,7 @@ The placeholder pages link to sample records from `demo` in `pages/Placeholder.j
   - If any page request returns 401 later (for example, the session expired), the store marks the user as logged out and `RequireAuth` redirects the same way.
 - **Login.** `LoginPage` goes to `next` after a successful login, but only when `safeNextPath()` accepts it as an internal path (it starts with `/` but not `//`). Otherwise it goes to `paths.trips()`. A user who is already logged in is redirected right away.
 - **Log out.** The button in the navigation bar calls `POST /api/auth/logout`, clears the store, and goes to `paths.login()`.
+- **Not done yet.** The register page is still a placeholder; after registration it should also go to `next`.
 - **Register.** `RegisterPage` checks the same rules as the API (name, valid email, password of 8–128 characters with a digit) before sending, shows server field errors under each field, and offers "Log in instead" for `EMAIL_TAKEN`. After registration it goes to `next` the same way as login.
 
 ## Merging the MainPage branch

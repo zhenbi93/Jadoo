@@ -18,7 +18,7 @@ Jadoo is a personal travel notebook. You plan a trip on a map, arrange it day by
 
 The navigation bar and the trip header follow the Figma design on every page. Placeholder pages show their URL values and their main links, so you can click through the whole app.
 
-The API implements authentication, trip details, memories, expenses, event details, and photo files. The other endpoints in [`docs/api.md`](docs/api.md) are designed but not implemented yet.
+The API implements authentication, trip management, memories, expenses, event details, and photo files. The other endpoints in [`docs/api.md`](docs/api.md) are designed but not implemented yet.
 
 ## Tech stack
 
@@ -143,4 +143,10 @@ docs/
 
 - [`docs/api.md`](docs/api.md): REST API contract (endpoints, objects, error codes).
 - [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma): PostgreSQL data model.
-- [`docs/routes.md`](docs/routes.md): page URLs, navigation map, authentication, and how to merge the `MainPage` branch.
+- [`docs/routes.md`](docs/routes.md): page URLs, navigation map, and authentication.
+
+## Destination data
+
+The trip form uses a local snapshot of [GeoNames](https://www.geonames.org/export) data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The data is filtered to the `cities500` list and grouped by country and first-level administrative division. Places without a matching division appear under “No province / region listed.”
+
+To rebuild the country and city lists, download `countryInfo.txt`, `admin1CodesASCII.txt`, and `cities500.zip` from the [GeoNames export directory](https://download.geonames.org/export/dump/) into one folder and run `python3 scripts/prepare-trip-locations.py /path/to/downloads`.

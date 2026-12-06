@@ -10,14 +10,14 @@ import { tripsRouter } from './routes/trips.js';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json());
   app.use(cookieParser());
 
   const api = Router();
   api.get('/health', (_request, response) => {
     response.json({ status: 'ok' });
   });
-  api.use(authRouter, tripsRouter, eventsRouter, photosRouter);
+  api.use(tripsRouter);
+  api.use(express.json(), authRouter, eventsRouter, photosRouter);
   api.use(unknownEndpoint);
 
   app.use('/api', api);

@@ -1,7 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import MainLayout from '../layouts/MainLayout.jsx';
 import TripLayout from '../layouts/TripLayout.jsx';
-import CreateTripPage from '../pages/CreateTripPage.jsx';
+import CreateTripPage, { EditTripPage } from '../pages/CreateTripPage.jsx';
 import EventDetailPage from '../pages/EventDetailPage.jsx';
 import ExpensesPage from '../pages/ExpensesPage.jsx';
 import ExplorePage from '../pages/ExplorePage.jsx';
@@ -31,6 +31,7 @@ export default function AppRoutes() {
           <Route path="trips">
             <Route index element={<TripsPage />} />
             <Route path="new" element={<CreateTripPage />} />
+            <Route path=":tripId/edit" element={<EditTripPage />} />
 
             <Route path=":tripId" element={<TripLayout />}>
               <Route index element={<Navigate to="explore" replace />} />
