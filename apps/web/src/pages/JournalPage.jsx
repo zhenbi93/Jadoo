@@ -4,6 +4,7 @@ import { paths } from '../routes/paths.js';
 import { getEvent } from '../api/events.js';
 import { getJournal, getJournalDates, createVisit, saveVisit, resetVisit, updateUnplanned, deleteUnplanned, uploadPhotos, updatePhoto, deletePhoto } from '../api/journal.js';
 import { useApiData } from '../lib/useApiData.js';
+import { journalPhotoAccept, prepareJournalPhotos } from '../lib/journalPhotos.js';
 
 const categories = { sightseeing: 'Sightseeing', food_drink: 'Food & drink', activities: 'Activities', other: 'Other' };
 const input = 'w-full rounded-lg border border-[#d8c7b3] bg-white/85 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-orange-300';
@@ -401,7 +402,7 @@ function EventList({ trip, events, date, dates, selectedId, onDate, onSelect, ed
   </aside>;
 }
 
-function PhotoCarousel({ photos, eventName, editing, onUpload, onRemove, onCaption, onMove, selectedPhotoId, onSelectPhoto }) {
+function PhotoCarousel({ photos, eventName, editing, onUpload, onRemove, onCaption, onMove, selectedPhotoId, onSelectPhoto, preparingPhotos }) {
   const [failedId,setFailedId] = useState(null);
   const current = Math.max(0,photos.findIndex(photo=>photo.id===selectedPhotoId));
   const setIndex=index=>onSelectPhoto(photos[index]?.id??null);
@@ -420,7 +421,7 @@ function PhotoCarousel({ photos, eventName, editing, onUpload, onRemove, onCapti
       <button type="button" className={button} disabled={current===0} onClick={()=>{onSelectPhoto(photos[current].id);onMove(current,-1);}}>Move left</button>
       <button type="button" className={button} disabled={current===photos.length-1} onClick={()=>{onSelectPhoto(photos[current].id);onMove(current,1);}}>Move right</button>
     </div>}
-    {editing && <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-orange-400 bg-white px-3 py-2 text-sm text-[#b94b16]"><Icon name="image"/> Upload photos<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e=>{const first=onUpload(Array.from(e.target.files));if(first)onSelectPhoto(first);e.target.value='';}}/></label>}
+    {editing && <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-orange-400 bg-white px-3 py-2 text-sm text-[#b94b16]"><Icon name="image"/> {preparingPhotos?'Preparing photos…':'Upload photos'}<input className="sr-only" type="file" accept={journalPhotoAccept} multiple disabled={preparingPhotos} onChange={e=>{const files=Array.from(e.target.files); e.target.value=''; onUpload(files);}}/></label>}
   </div>;
 }
 
@@ -485,10 +486,19 @@ function Budget({estimate,actual,currency}) {
   const delta=actual-estimate;
   return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${delta>0?'bg-[#fce2d8] text-[#a83b19]':'bg-[#e2efd9] text-[#17643a]'}`}>{delta===0?'On budget':`${delta>0?'↑':'↓'} ${money(Math.abs(delta))} ${delta>0?'over':'under'} budget`}</span>;
 }
-function Entry({event,date,trip,onSave,onEditing,editing,busy,selectedPhotoId,onSelectPhoto}) {
+function Entry({event,date,trip,onSave,onEditing,editing,busy,selectedPhotoId,onSelectPhoto,preparingPhotos,onPreparingPhotos,onPhotoError}) {
   const money = cents => formatMoney(cents, trip.currency);
   const localUrls = useRef([]);
-  useEffect(()=>()=>localUrls.current.forEach(url=>URL.revokeObjectURL(url)),[]);
+  const active = useRef(false);
+  const preparing = useRef(false);
+  useEffect(()=>{
+    active.current=true;
+    return ()=>{
+      active.current=false;
+      if(preparing.current)onPreparingPhotos(false);
+      localUrls.current.forEach(url=>URL.revokeObjectURL(url));
+    };
+  },[onPreparingPhotos]);
   const [placeBusy,setPlaceBusy]=useState(false);
   const [draft,setDraft]=useState(()=>newDraft(event,date));
   const [error,setError]=useState('');
@@ -500,7 +510,7 @@ function Entry({event,date,trip,onSave,onEditing,editing,busy,selectedPhotoId,on
   function cancel(){setDraft(newDraft(event,date));setError('');onEditing(false);}
   async function save(e){
     e.preventDefault();
-    if (busy || placeBusy) return;
+    if (busy || placeBusy || preparing.current) return;
     try {
       const record=buildVisit(draft);
       const photos=draft.photos.map((p,i)=>({...p,sortOrder:i}));
@@ -510,18 +520,28 @@ function Entry({event,date,trip,onSave,onEditing,editing,busy,selectedPhotoId,on
       setError('');
     } catch(err){setError(err.message);}
   }
-  function upload(files){
-    setError('');
-    if (!files.length) return;
-    if (files.length>10 || files.some(f=>f.size>10*1024*1024 || !['image/jpeg','image/png','image/webp'].includes(f.type))) {setError('Choose up to 10 JPEG, PNG or WebP photos, each at most 10 MB.');return;}
-    // Local previews are not persisted until Save.
-    const photos=files.map(f=>({id:uid(),eventId:event.id,url:URL.createObjectURL(f),caption:"",mimeType:f.type,byteSize:f.size,file:f}));
-    localUrls.current.push(...photos.map(p=>p.url));
-    setDraft(d=>({...d,photos:[...d.photos,...photos]}));
-    return photos[0].id;
+  async function upload(files){
+    if (!files.length || busy || preparing.current) return;
+    preparing.current=true;
+    onPreparingPhotos(true);
+    onPhotoError('');
+    try {
+      const prepared = await prepareJournalPhotos(files);
+      if (!active.current) return;
+      // Preview the exact files that will be persisted on Save.
+      const photos=prepared.map(f=>({id:uid(),eventId:event.id,url:URL.createObjectURL(f),caption:"",mimeType:f.type,byteSize:f.size,file:f}));
+      localUrls.current.push(...photos.map(p=>p.url));
+      setDraft(d=>({...d,photos:[...d.photos,...photos]}));
+      onSelectPhoto(photos[0].id);
+    } catch(error) {
+      if(active.current)onPhotoError(error.message || 'The photos could not be prepared. Please try again.');
+    } finally {
+      preparing.current=false;
+      if(active.current)onPreparingPhotos(false);
+    }
   }
-  return <form id="journal-edit-form" onSubmit={save} className="min-w-0"><fieldset disabled={busy} className="min-w-0 space-y-3">
-    <PhotoCarousel key={`${event.id}-${editing}`} photos={editing?draft.photos:event.photos} eventName={event.name} editing={editing} selectedPhotoId={selectedPhotoId} onSelectPhoto={onSelectPhoto} onUpload={upload} onRemove={id=>set('photos',draft.photos.filter(p=>p.id!==id))} onCaption={(id,caption)=>set('photos',draft.photos.map(p=>p.id===id?{...p,caption}:p))} onMove={(index,direction)=>{const photos=[...draft.photos];[photos[index],photos[index+direction]]=[photos[index+direction],photos[index]];set('photos',photos);}}/>
+  return <form id="journal-edit-form" onSubmit={save} className="min-w-0"><fieldset disabled={busy||preparingPhotos} className="min-w-0 space-y-3">
+    <PhotoCarousel key={`${event.id}-${editing}`} photos={editing?draft.photos:event.photos} eventName={event.name} editing={editing} selectedPhotoId={selectedPhotoId} onSelectPhoto={onSelectPhoto} onUpload={upload} preparingPhotos={preparingPhotos} onRemove={id=>set('photos',draft.photos.filter(p=>p.id!==id))} onCaption={(id,caption)=>set('photos',draft.photos.map(p=>p.id===id?{...p,caption}:p))} onMove={(index,direction)=>{const photos=[...draft.photos];[photos[index],photos[index+direction]]=[photos[index+direction],photos[index]];set('photos',photos);}}/>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3"><h2 className={`journal-ink font-serif text-3xl font-bold text-[#142c4d] sm:text-4xl ${state==='skipped'?'line-through opacity-60':''}`}>{event.name}</h2><span className="rounded-full bg-[#f2dfc7] px-3 py-1 text-sm text-[#6f411f]">{categories[event.category]}</span>{event.origin==='unplanned'&&<span className="text-xs font-medium text-orange-600">✦ Unplanned</span>}</div>
       {editing?<Field label="Visit status"><select className={input} value={draft.status} onChange={e=>set('status',e.target.value)}><option value="visited">Visited</option>{event.origin==='planned'&&<><option value="skipped">Skipped</option><option value="planned">Planned</option></>}</select></Field>:<span className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold ${statusStyle}`}>{state==='visited'&&<Icon name="check"/>}{state.charAt(0).toUpperCase()+state.slice(1)}</span>}
@@ -571,7 +591,7 @@ function Entry({event,date,trip,onSave,onEditing,editing,busy,selectedPhotoId,on
     </section>
     {editing&&state==='planned'&&<p className="text-sm text-amber-800">Saving as Planned removes the visit and expense records. Existing photos are kept unless you remove them.</p>}
     {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-    {editing&&<div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#e6d8c8] pt-4"><button type="button" className={button} onClick={cancel}>Cancel</button><button type="submit" className={primary} disabled={busy||placeBusy}><Icon name="check" className="h-4 w-4"/> {busy?'Saving…':'Save changes'}</button></div>}
+    {editing&&<div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#e6d8c8] pt-4"><button type="button" className={button} onClick={cancel}>Cancel</button><button type="submit" className={primary} disabled={busy||placeBusy||preparingPhotos}><Icon name="check" className="h-4 w-4"/> {preparingPhotos?'Preparing photos…':busy?'Saving…':'Save changes'}</button></div>}
   </fieldset></form>;
 }
 
@@ -869,6 +889,8 @@ function JournalContent({trip}) {
   const entryPanelRef=useRef(null);
   const settledHeight=useRef(0);
   const [notice,setNotice]=useState('');
+  const [preparingPhotos,setPreparingPhotos]=useState(false);
+  const [photoError,setPhotoError]=useState('');
   const [appearance,setAppearance]=useState(()=>readAppearance(trip.id));
   const [journalOrders,setJournalOrders]=useState(()=>readJournalOrders(trip.id));
   const [photoFocus,setPhotoFocus]=useState(null);
@@ -948,14 +970,14 @@ function JournalContent({trip}) {
     if(requested!==eventId)navigate(paths.journal(tripId,date,{event:eventId}));
   }
   function moveTo(nextDate,eventId){
-    if(busy)return;
+    if(busy||preparingPhotos)return;
     if(editing&&!window.confirm('Discard your unsaved changes?'))return;
     setNotice('');setEditId(null);
     navigate(paths.journal(tripId,nextDate,{event:eventId}));
   }
   async function saveEvent(updated){
-    if(busy)return;
-    setBusy(true);setNotice('');
+    if(busy||preparingPhotos)return;
+    setBusy(true);setNotice('');setPhotoError('');
     try {
       const {event: saved}= updated.origin==='unplanned'
         ? await updateUnplanned(updated.id,{name:updated.name,category:updated.category,place:updated.place,estimatedCostCents:updated.estimatedCostCents,...updated.visit})
@@ -978,7 +1000,7 @@ function JournalContent({trip}) {
           const original=photo.file?fresh[cursor++]:saved.photos.find(p=>p.id===photo.id);
           if(original&&(original.sortOrder!==i||original.caption!==(photo.caption||null))) await updatePhoto(original.id,{caption:photo.caption||null,sortOrder:i});
         }
-      }catch(error){setNotice(`Visit saved, but some photo changes failed: ${error.message}. Review the saved photos and retry remaining changes.`);}
+      }catch(error){setPhotoError(`Visit saved, but some photo changes failed: ${error.message}. Review the saved photos and retry remaining changes.`);}
       setEditId(null);setRevision(v=>v+1);
       const nextDate=saved.visit?.visitDate??saved.plannedDate??date;
       if(nextDate!==date)navigate(paths.journal(tripId,nextDate,{event:saved.id}));
@@ -1020,16 +1042,21 @@ function JournalContent({trip}) {
         <button type="button" className={`${button} ${headerAction} ${customizing?toolbarActive:''}`} aria-expanded={customizing} aria-controls="journal-appearance" onClick={()=>setCustomizing(v=>!v)}>
           <Icon name="palette" className="h-[17px] w-[17px]"/> Customize
         </button>
-        {editing ? <button type="submit" form="journal-edit-form" className={`${primary} ${headerAction}`} disabled={!event||busy}><Icon name="check" className="h-[17px] w-[17px]"/> {busy?'Saving…':'Save changes'}</button> : <button type="button" disabled={busy||loading} className={`${primary} ${headerAction}`} onClick={()=>setAdding(true)}><Icon name="plus" className="h-[17px] w-[17px]"/> Add Visit</button>}
+        {editing ? <button type="submit" form="journal-edit-form" className={`${primary} ${headerAction}`} disabled={!event||busy||preparingPhotos}><Icon name="check" className="h-[17px] w-[17px]"/> {preparingPhotos?'Preparing…':busy?'Saving…':'Save changes'}</button> : <button type="button" disabled={busy||loading} className={`${primary} ${headerAction}`} onClick={()=>setAdding(true)}><Icon name="plus" className="h-[17px] w-[17px]"/> Add Visit</button>}
       </div>
     </header>
     {customizing&&<AppearancePanel value={appearance} onChange={changeAppearance} onClose={()=>setCustomizing(false)} notice={appearanceNotice}/>}
+    {photoError&&<div role="alert" className="fixed left-1/2 top-5 z-[100] flex w-[calc(100%_-_2rem)] max-w-lg -translate-x-1/2 items-start gap-3 rounded-2xl border border-red-200 bg-white p-4 text-red-900 shadow-xl">
+      <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-red-100 text-lg font-bold">!</span>
+      <div className="min-w-0 flex-1"><p className="font-semibold">Photo upload failed</p><p className="mt-1 break-words text-sm">{photoError}</p></div>
+      <button type="button" aria-label="Dismiss photo upload error" className="shrink-0 rounded-md px-2 text-xl leading-7 hover:bg-red-50 focus-visible:outline-2" onClick={()=>setPhotoError('')}>×</button>
+    </div>}
     {notice&&<p role="alert" className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{notice}</p>}
     {dateState.error&&<p role="alert" className="mb-3 text-sm text-red-700">Could not load extra visit dates: {dateState.error.message}</p>}
     <div className={`grid gap-6 lg:grid-cols-[minmax(250px,0.95fr)_minmax(0,2.45fr)] ${editing ? 'items-start' : 'items-stretch'}`}>
-      <EventList trip={trip} editing={editing} busy={busy||adding||Boolean(loading)} loading={!listReady&&!list.error} onEdit={editEvent} onDelete={removeEvent} onReorder={reorderEvents} events={daily} date={date} dates={dates} selectedId={id} onDate={d=>moveTo(d)} onSelect={eventId=>{if(eventId!==id)moveTo(date,eventId);}}/>
+      <EventList trip={trip} editing={editing} busy={busy||preparingPhotos||adding||Boolean(loading)} loading={!listReady&&!list.error} onEdit={editEvent} onDelete={removeEvent} onReorder={reorderEvents} events={daily} date={date} dates={dates} selectedId={id} onDate={d=>moveTo(d)} onSelect={eventId=>{if(eventId!==id)moveTo(date,eventId);}}/>
       <div ref={entryPanelRef} className="min-w-0 self-start" aria-busy={Boolean(loading&&!loadError)} style={loading&&!loadError&&settledHeight.current?{minHeight:settledHeight.current}:undefined}>
-      {loadError?<div role="alert" className="min-h-[350px] rounded-xl bg-white p-6 text-red-800">{loadError.message}<button className={`${button} ml-3`} onClick={()=>setRevision(v=>v+1)}>Retry</button></div>:loading?<div className="min-h-[350px] space-y-4 rounded-xl bg-white p-4 sm:p-6" role="status"><span className="sr-only">Loading journal…</span><div aria-hidden="true" className="aspect-video w-full rounded-2xl bg-[#f5f2ee]"/><div aria-hidden="true" className="h-7 w-2/5 rounded bg-[#f5f2ee]"/><div aria-hidden="true" className="grid grid-cols-2 gap-3"><div className="h-16 rounded-xl bg-[#f5f2ee]"/><div className="h-16 rounded-xl bg-[#f5f2ee]"/></div></div>:event?<Entry key={`${date}-${event.id}-${editing}-${revision}`} event={event} date={date} trip={trip} editing={editing} busy={busy} onEditing={()=>setEditId(null)} onSave={saveEvent} selectedPhotoId={photoFocus?.eventId===event.id?photoFocus.id:null} onSelectPhoto={id=>setPhotoFocus({eventId:event.id,id})}/>:<div className="flex min-h-[350px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[#dbc5ae] bg-white/65 p-6 text-center"><Icon name="calendar" className="h-12 w-12 text-[#c39a74]"/><h3 className="journal-ink font-serif text-2xl font-bold">No journal entries yet</h3><p className="journal-body-ink text-sm text-slate-500">Choose another date or add an unplanned visit to begin.</p><button type="button" className={primary} disabled={busy} onClick={()=>setAdding(true)}><Icon name="plus" className="h-4 w-4"/> Add Visit</button></div>}
+      {loadError?<div role="alert" className="min-h-[350px] rounded-xl bg-white p-6 text-red-800">{loadError.message}<button className={`${button} ml-3`} onClick={()=>setRevision(v=>v+1)}>Retry</button></div>:loading?<div className="min-h-[350px] space-y-4 rounded-xl bg-white p-4 sm:p-6" role="status"><span className="sr-only">Loading journal…</span><div aria-hidden="true" className="aspect-video w-full rounded-2xl bg-[#f5f2ee]"/><div aria-hidden="true" className="h-7 w-2/5 rounded bg-[#f5f2ee]"/><div aria-hidden="true" className="grid grid-cols-2 gap-3"><div className="h-16 rounded-xl bg-[#f5f2ee]"/><div className="h-16 rounded-xl bg-[#f5f2ee]"/></div></div>:event?<Entry key={`${date}-${event.id}-${editing}-${revision}`} event={event} date={date} trip={trip} editing={editing} busy={busy} preparingPhotos={preparingPhotos} onPreparingPhotos={setPreparingPhotos} onPhotoError={setPhotoError} onEditing={()=>setEditId(null)} onSave={saveEvent} selectedPhotoId={photoFocus?.eventId===event.id?photoFocus.id:null} onSelectPhoto={id=>setPhotoFocus({eventId:event.id,id})}/>:<div className="flex min-h-[350px] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[#dbc5ae] bg-white/65 p-6 text-center"><Icon name="calendar" className="h-12 w-12 text-[#c39a74]"/><h3 className="journal-ink font-serif text-2xl font-bold">No journal entries yet</h3><p className="journal-body-ink text-sm text-slate-500">Choose another date or add an unplanned visit to begin.</p><button type="button" className={primary} disabled={busy} onClick={()=>setAdding(true)}><Icon name="plus" className="h-4 w-4"/> Add Visit</button></div>}
       </div>
     </div>
     {adding&&<AddVisitModal trip={trip} date={date} busy={busy} onClose={()=>{if(!busy)setAdding(false);}} onAdd={addEvent}/>}
