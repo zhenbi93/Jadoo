@@ -1,4 +1,5 @@
 import { Link, NavLink, Outlet, useMatch, useNavigate } from 'react-router-dom';
+import { requestPlanAction } from '../components/planner/DraftGuard.jsx';
 import { paths } from '../routes/paths.js';
 import { useAuth } from '../stores/auth.js';
 
@@ -42,7 +43,7 @@ export default function MainLayout() {
             {user && <span className="hidden text-sm text-white sm:inline">{user.name}</span>}
             <button
               type="button"
-              onClick={logOut}
+              onClick={() => requestPlanAction(logOut)}
               className="h-11 shrink-0 cursor-pointer rounded-[9px] border border-line bg-white px-4 text-[13px] text-ink sm:w-28 sm:px-0"
             >
               Log out
