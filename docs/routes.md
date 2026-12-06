@@ -11,7 +11,7 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 | [`apps/web/src/routes/RequireAuth.jsx`](../apps/web/src/routes/RequireAuth.jsx) | Login check around every page that needs a logged-in user. |
 | [`apps/web/src/layouts/MainLayout.jsx`](../apps/web/src/layouts/MainLayout.jsx) | Site navigation bar (Jadoo., My trips or ← My trips, the user's name, Log out). |
 | [`apps/web/src/layouts/TripLayout.jsx`](../apps/web/src/layouts/TripLayout.jsx) | Trip header and the five trip tabs. It loads the trip and passes it to the tab pages through `useOutletContext()`. |
-| `apps/web/src/pages/*.jsx` | One file per page. Memories, Event & gallery, and Expenses are implemented, and Login has a working form. The other pages still render `Placeholder`, which shows the URL values and the page's main links; replace it with the real page. |
+| `apps/web/src/pages/*.jsx` | One file per page. Login, Register, Memories, Event & gallery, and Expenses are implemented. The other pages still render `Placeholder`, which shows the URL values and the page's main links; replace it with the real page. |
 
 ## URL table
 
@@ -19,7 +19,7 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 |---|---|---|---|---|
 | `/` | — | — | — | Redirects to `/trips`. |
 | `/login` | `LoginPage` | 01 | none | |
-| `/register` | `RegisterPage` | 02 | none | |
+| `/register` | `RegisterPage` | 02 | none | `?next=<path>` is kept when switching between login and register. |
 | `/trips` | `TripsPage` | 03 | Main | `?filter=upcoming\|past`. No filter means all trips. |
 | `/trips/new` | `CreateTripPage` | 03 create | Main | |
 | `/trips/:tripId` | — | — | Main + Trip | Redirects to `explore`. |
@@ -50,11 +50,11 @@ This document describes the page URLs in `apps/web` and how pages link to each o
 | Where | Action | Destination |
 |---|---|---|
 | Navigation bar | Jadoo. / My trips | `paths.trips()` |
-| Navigation bar | Log out | `paths.login()` (will call `POST /api/auth/logout` first once auth is added) |
-| 01 Login | Log in | `paths.trips()` |
-| 01 Login | No account yet? Create one | `paths.register()` |
-| 02 Register | Create account | `paths.trips()` |
-| 02 Register | Already have an account? Log in | `paths.login()` |
+| Navigation bar | Log out | `paths.login()` (after `POST /api/auth/logout`) |
+| 01 Login | Log in | `next`, or `paths.trips()` |
+| 01 Login | No account yet? Create one | `paths.register({ next })` |
+| 02 Register | Create account | `next`, or `paths.trips()` |
+| 02 Register | Already have an account? Log in | `paths.login({ next })` |
 | 03 My trips | + Create trip | `paths.newTrip()` |
 | 03 My trips | Trip card: Open → | `paths.trip(tripId)` |
 | 03 My trips | Happening now: Continue / Open trip | `paths.itinerary(tripId, today)` |
@@ -90,7 +90,7 @@ The placeholder pages link to sample records from `demo` in `pages/Placeholder.j
   - If any page request returns 401 later (for example, the session expired), the store marks the user as logged out and `RequireAuth` redirects the same way.
 - **Login.** `LoginPage` goes to `next` after a successful login, but only when `safeNextPath()` accepts it as an internal path (it starts with `/` but not `//`). Otherwise it goes to `paths.trips()`. A user who is already logged in is redirected right away.
 - **Log out.** The button in the navigation bar calls `POST /api/auth/logout`, clears the store, and goes to `paths.login()`.
-- **Not done yet.** The register page is still a placeholder; after registration it should also go to `next`.
+- **Register.** `RegisterPage` checks the same rules as the API (name, valid email, password of 8–128 characters with a digit) before sending, shows server field errors under each field, and offers "Log in instead" for `EMAIL_TAKEN`. After registration it goes to `next` the same way as login.
 
 ## Merging the MainPage branch
 
