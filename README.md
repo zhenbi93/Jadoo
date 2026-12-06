@@ -111,7 +111,7 @@ The API and the web app each have their own environment file. The `.env.example`
 
 | File | Read by | Contents |
 |---|---|---|
-| `apps/api/.env` (from `apps/api/.env.example`) | the API, on the server | `PORT`, `DATABASE_URL`, `DATABASE_URL_TEST`, `COOKIE_SECURE`, `GOOGLE_MAPS_SERVER_KEY` |
+| `apps/api/.env` (from `apps/api/.env.example`) | the API, on the server | `PORT`, `HOST`, `DATABASE_URL`, `DATABASE_URL_TEST`, `COOKIE_SECURE`, `GOOGLE_MAPS_SERVER_KEY` |
 | `apps/web/.env.local` (from `apps/web/.env.example`) | Vite, in the browser | `VITE_GOOGLE_MAPS_API_KEY`, `VITE_GOOGLE_MAPS_MAP_ID` |
 
 - Vite puts every `VITE_` variable into the JavaScript that browsers download, so never put secrets such as database passwords in `apps/web`.
@@ -188,6 +188,31 @@ docs/
   manual-regression.md      Planner manual acceptance steps
   team-integration-report.md  Branch integration risks and shared contracts
 ```
+
+## Deployment
+
+The app deploys as one Node service plus a PostgreSQL database. After `npm run build`, the API server also serves the built web app from `apps/web/dist`, so pages and `/api` share one origin and the session cookie works without CORS. Photos are stored in the database, so no file storage is needed.
+
+Example for [Render](https://render.com) (other Node hosts work the same way):
+
+1. Create a PostgreSQL database and copy its connection URL.
+2. Create a Web Service from this repository's `main` branch:
+   - Build command: `npm ci && npm run build && npm exec -w @travel-notebook/api -- prisma migrate deploy`
+   - Start command: `npm start -w @travel-notebook/api`
+3. Set these environment variables:
+
+   | Variable | Value |
+   |---|---|
+   | `NODE_VERSION` | `24` |
+   | `HOST` | `0.0.0.0` |
+   | `DATABASE_URL` | the database URL from step 1 |
+   | `COOKIE_SECURE` | `true` |
+   | `GOOGLE_MAPS_SERVER_KEY` | server key with the Routes API enabled |
+   | `VITE_GOOGLE_MAPS_API_KEY` | browser key; it is built into the web app, so redeploy after changing it |
+   | `VITE_GOOGLE_MAPS_MAP_ID` | optional |
+
+   The host sets `PORT`.
+4. In the Google Cloud Console, add `https://<your-service>.onrender.com/*` to the browser key's allowed HTTP referrers.
 
 ## Troubleshooting
 
